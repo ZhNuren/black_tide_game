@@ -3,10 +3,11 @@ const assert = require('assert');
 
 // Card from id like "gem-7" or "cannon-1"
 const c = (id) => { const [k, r] = id.split('-'); return BT.SUITS.includes(k) ? { id, kind: 'num', suit: k, rank: +r } : { id, kind: k }; };
-// Build a trick the way the game does (so Ghost Ships copy correctly). Lighthouse ids may carry a suit: "lighthouse-1:gem".
+// Build a trick the way the game does (so Ghost Ships copy correctly).
+// Lighthouse ids may carry a suit ("lighthouse-1:gem").
 function trick(ids) {
   const plays = [];
-  ids.forEach((raw, i) => { const [id, suit] = raw.split(':'); plays.push(BT.makePlay(plays, 'p' + i, c(id), suit)); });
+  ids.forEach((raw, i) => { const [id, opt] = raw.split(':'); plays.push(BT.makePlay(plays, 'p' + i, c(id), opt)); });
   return plays;
 }
 const W = (ids, trump = 'anchor') => BT.trickWinnerIndex(trick(ids), trump);
@@ -15,7 +16,7 @@ const W = (ids, trump = 'anchor') => BT.trickWinnerIndex(trick(ids), trump);
 assert.strictEqual(W(['coin-5', 'coin-14', 'gem-13']), 1, 'highest of led suit');
 assert.strictEqual(W(['coin-14', 'anchor-1', 'coin-13']), 1, 'any anchor beats other suits');
 assert.strictEqual(W(['anchor-3', 'anchor-14']), 1, 'highest anchor');
-assert.strictEqual(BT.makeDeck().length, 69);
+assert.strictEqual(BT.makeDeck().length, 71);
 assert.strictEqual(BT.makeDeck().filter((x) => x.kind === 'num').length, 56);
 
 // --- old specials
@@ -37,6 +38,15 @@ assert.strictEqual(W(['ghost-1', 'coin-2']), 1, 'ghost led = fog');
 assert.strictEqual(W(['gem-5', 'anchor-9', 'ghost-1', 'anchor-10']), 3, 'ghost copies anchor 9, anchor 10 beats it');
 assert.strictEqual(W(['coin-5', 'mutiny-1', 'ghost-1', 'coin-9']), 0, 'ghost copies mutiny: still lowest number wins');
 assert.strictEqual(W(['coin-5', 'ghost-1', 'ghost-2']), 0, 'ghost copies ghost copy of coin 5');
+
+// --- Boarding Party
+assert.strictEqual(W(['cannon-1', 'boarding-1', 'anchor-14']), 1, 'boarding party after a cannon wins');
+assert.strictEqual(W(['boarding-1', 'cannon-1']), 0, 'boarding party before the cannon also wins');
+assert.strictEqual(W(['boarding-1', 'coin-2']), 1, 'boarding party without cannon = fog');
+assert.strictEqual(W(['cannon-1', 'boarding-1', 'boarding-2']), 1, 'first boarding party wins');
+assert.strictEqual(W(['cannon-1', 'ghost-1']), 0, 'ghost copy of cannon: first cannon still wins');
+assert.strictEqual(W(['cannon-1', 'boarding-1', 'ghost-1']), 1, 'ghost copying boarding party: earlier boarding wins');
+assert.strictEqual(W(['coin-3', 'cannon-1', 'boarding-1', 'mutiny-1']), 0, 'mutiny switches off cannons and boarding');
 
 // --- Whirlpool sinks, Calm Seas cancels specials; the first of the two counts
 assert.strictEqual(W(['anchor-14', 'whirlpool-1', 'cannon-1']), -1, 'whirlpool sinks the trick');
@@ -120,7 +130,7 @@ const collect = (s) => assert.strictEqual(BT.applyAction(s, null, { type: 'colle
   assert.strictEqual(d.filter((x) => x.kind === 'cannon').length, 4);
   assert.strictEqual(new Set(d.map((x) => x.id)).size, d.length, 'unique ids');
   BT.applyAction(s, 'h', { type: 'setDeck', reset: true });
-  assert.strictEqual(BT.deckSize(s.deckConfig), 69);
+  assert.strictEqual(BT.deckSize(s.deckConfig), 71);
   // everything off: still enough cards for 8 players
   for (const k of Object.keys(BT.SPECIAL_INFO)) BT.applyAction(s, 'h', { type: 'setDeck', kind: k, count: 0 });
   assert.strictEqual(BT.maxRoundsFor(8, s.deckConfig), 7);
