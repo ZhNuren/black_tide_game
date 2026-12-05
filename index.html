@@ -26,24 +26,13 @@
     <p><b>Goal:</b> each round, predict <i>exactly</i> how many tricks you'll win.</p>
     <ol>
       <li>Round 1 deals 1 card each, round 2 deals 2, and so on (10 rounds, fewer at big tables).</li>
-      <li>Four suits numbered 1–14: <b>⚓ black Anchors</b>, 🪙 yellow Coins, 💎 blue Gems and 🦜 green Parrots. <b>Black Anchors are always trump</b> (unless a Lighthouse changes it).</li>
+      <li>Four suits numbered 1–14: <b>⚓ black Anchors</b>, 🪙 yellow Coins, 💎 blue Gems and 🦜 green Parrots. <b>Black Anchors are always trump</b><span id="rules-lh-note"> (unless a Lighthouse changes it)</span>.</li>
       <li>Look at your cards, then <b>everyone bids at the same time</b> before the timer runs out. Bids stay hidden until all are in, then they're revealed together. If time runs out, a bid is picked for you (shown with ⏱).</li>
       <li>Play tricks: you must follow the suit of the first number card played if you can. Special cards can always be played.</li>
-      <li>The highest trump wins, otherwise the highest card of the led suit. Then the special cards change things (the host can change how many of each are in the deck):</li>
+      <li>The highest trump wins, otherwise the highest card of the led suit. Then the special cards change things.</li>
     </ol>
-    <div class="rules-specials">
-      <div><span class="sp-icon">💣</span><b>Cannon ×2</b>: beats every number card. If two are played, the first one wins.</div>
-      <div><span class="sp-icon">🪝</span><b>Boarding Party ×2</b>: wins the trick if a Cannon is in it, played before <i>or</i> after (the first Boarding Party wins). Otherwise it acts as Fog.</div>
-      <div><span class="sp-icon">🔱</span><b>Trident ×2</b>: beats every number card <i>except trump</i>. Loses to trump, Cannons and Boarding Party. If two are played, the first one wins.</div>
-      <div><span class="sp-icon">🌫️</span><b>Fog ×3</b>: always loses. A safe way to get rid of a card.</div>
-      <div><span class="sp-icon">🏴</span><b>Mutiny ×1</b>: Cannons, Boarding Parties and Tridents do nothing and the <b>lowest</b> number card wins, any suit. With no number cards, Mutiny wins.</div>
-      <div><span class="sp-icon">🗼</span><b>Lighthouse ×2</b>: you pick the trump suit for the rest of the round, starting with this trick. It can't win the trick itself.</div>
-      <div><span class="sp-icon">👻</span><b>Ghost Ship ×2</b>: becomes a copy of the card played just before it. On a tie, the earlier card wins. Played first, it acts as Fog.</div>
-      <div><span class="sp-icon">🌊</span><b>Riptide ×1</b>: from the next trick on, play goes the other way around the table. It can't win the trick itself.</div>
-      <div><span class="sp-icon">🌀</span><b>Whirlpool ×1</b>: the trick sinks and nobody gets it. The player after the Whirlpool leads next.</div>
-      <div><span class="sp-icon">🌅</span><b>Calm Seas ×1</b>: all special cards in this trick do nothing; the highest card of the led suit wins, trump ignored.</div>
-      <div class="muted">Whirlpool and Calm Seas in the same trick: whichever was played first counts and cancels the other. If a trick has only Fog, Lighthouse or Riptide, the first card played takes it.</div>
-    </div>
+    <p id="rules-deck-line" class="muted"></p>
+    <div id="rules-specials" class="rules-specials"></div>
     <h3>Scoring</h3>
     <ul>
       <li>Bid 1 or more and hit it exactly: <b>+20 per trick</b> won.</li>
@@ -54,7 +43,7 @@
     <h3>Capture bonuses</h3>
     <p class="muted">Only counted if you hit your bid exactly.</p>
     <ul><li>Win a trick containing a 14: <b>+10</b> for a yellow, blue or green 14, <b>+20</b> for the black 14.</li>
-      <li>Win a trick containing a Cannon: <b>+20</b> per Cannon (Ghost Ship copies don't count).</li></ul>
+      <li id="rules-cannon-bonus">Win a trick containing a Cannon: <b>+20</b> per Cannon (Ghost Ship copies don't count).</li></ul>
   </dialog>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>

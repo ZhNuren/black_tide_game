@@ -17,7 +17,7 @@
     boarding: { name: 'Boarding Party', icon: '🪝', count: 2, text: 'Wins the trick if a Cannon is in it (before or after). Otherwise it acts as Fog.' },
     trident: { name: 'Trident', icon: '🔱', count: 2, text: 'Beats every number card except trump. Loses to trump, Cannons and Boarding Party. If two are played, the first wins.' },
     fog: { name: 'Fog', icon: '🌫️', count: 3, text: 'Always loses. A safe way to get rid of a card.' },
-    mutiny: { name: 'Mutiny', icon: '🏴', count: 1, text: 'Cannons do nothing and the LOWEST number card wins, whatever its suit.' },
+    mutiny: { name: 'Mutiny', icon: '🏴', count: 1, text: 'Cannons, Boarding Parties and Tridents do nothing, and the LOWEST number card wins, whatever its suit. With no number cards, Mutiny wins.' },
     lighthouse: { name: 'Lighthouse', icon: '🗼', count: 2, text: 'Pick the trump suit for the rest of the round, starting with this trick. Can’t win the trick itself.' },
     ghost: { name: 'Ghost Ship', icon: '👻', count: 2, text: 'Copies the card played just before it (on a tie, the earlier card wins). Played first, it acts as Fog.' },
     riptide: { name: 'Riptide', icon: '🌊', count: 1, text: 'From the next trick on, play goes the other way around. Can’t win the trick itself.' },

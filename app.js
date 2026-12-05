@@ -433,6 +433,7 @@
     else if (S.status === 'error') $app.innerHTML = `<div class="panel center-msg"><p>${esc(S.error)}</p><a class="btn primary" href="${location.pathname}">Back to start</a></div>`;
     else if (S.view) $app.innerHTML = S.view.phase === 'lobby' ? renderLobby(S.view) : renderTable(S.view);
     tickCountdown();
+    if (document.getElementById('rules').open) renderRules();
   }
 
   // ---------- events ----------
@@ -477,7 +478,24 @@
   $app.addEventListener('submit', (e) => e.preventDefault());
   $app.addEventListener('change', (e) => { if (e.target.id === 'bid-timer') act({ type: 'setTimer', value: Number(e.target.value) }); });
 
-  document.getElementById('rules-btn').addEventListener('click', () => document.getElementById('rules').showModal());
+  // The Rules window follows the deck the host set up (counts, and cards switched off).
+  function renderRules() {
+    const cfg = (S.view && S.view.deckConfig) || BT.defaultDeckConfig();
+    const on = (k) => (cfg[k] || 0) > 0;
+    const inRoom = !!(S.view && S.view.deckConfig);
+    const off = Object.keys(SPECIAL_INFO).filter((k) => !on(k));
+    document.getElementById('rules-deck-line').innerHTML = `${inRoom ? 'This room’s deck' : 'Default deck'}: <b>${BT.deckSize(cfg)}</b> cards ` +
+      `(56 numbered + ${BT.deckSize(cfg) - 56} special).${inRoom ? '' : ' The host can change it in the lobby.'}`;
+    document.getElementById('rules-specials').innerHTML =
+      Object.entries(SPECIAL_INFO).filter(([k]) => on(k)).map(([k, sp]) =>
+        `<div><span class="sp-icon">${sp.icon}</span><b>${sp.name} ×${cfg[k]}</b>: ${esc(sp.text)}</div>`).join('') +
+      (on('whirlpool') && on('calm') ? '<div class="muted">Whirlpool and Calm Seas in the same trick: whichever was played first counts and cancels the other.</div>' : '') +
+      '<div class="muted">If a trick has only cards that act as Fog, the first card played takes it.</div>' +
+      (off.length ? `<div class="muted">Not in this deck: ${off.map((k) => SPECIAL_INFO[k].icon + ' ' + SPECIAL_INFO[k].name).join(', ')}.</div>` : '');
+    document.getElementById('rules-lh-note').hidden = !on('lighthouse');
+    document.getElementById('rules-cannon-bonus').hidden = !on('cannon');
+  }
+  document.getElementById('rules-btn').addEventListener('click', () => { renderRules(); document.getElementById('rules').showModal(); });
   window.addEventListener('beforeunload', (e) => {
     if (S.role === 'host' && S.game && S.game.phase !== 'lobby' && S.game.phase !== 'gameOver') { e.preventDefault(); e.returnValue = ''; }
   });
