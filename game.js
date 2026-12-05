@@ -280,6 +280,8 @@
       bidSeconds: state.bidSeconds,
       bidMsLeft: state.phase === 'bidding' ? Math.max(0, state.bidDeadline - now) : 0,
       trick: state.trick, trickWinner: state.trickWinner, lastTrick: state.lastTrick,
+      // who would take the trick if it ended right now
+      takingId: state.trick.length ? state.trick[trickWinnerIndex(state.trick, state.trump)].pid : null,
       history: state.history,
     };
   }

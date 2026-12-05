@@ -84,6 +84,10 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.2rem; }
 .card.playable { cursor: pointer; }
 .card.playable:hover, .card.playable:focus-visible { transform: translateY(-14px); box-shadow: 0 12px 22px #000a; outline: none; }
 .card.dim { opacity: .38; }
+.card.leading { box-shadow: 0 0 0 2px var(--gold), 0 0 14px #e8b64a99; }
+.take-tag { font-size: .75em; font-weight: 800; color: #241a05; background: var(--gold); border-radius: 99px; padding: .05rem .5rem; min-height: 1.3em; }
+.take-tag.empty-tag { background: transparent; }
+.taking-line { font-size: .85em; font-weight: 500; color: var(--muted); margin-top: .2rem; }
 .card.win { box-shadow: 0 0 0 3px var(--gold), 0 0 24px var(--gold); transform: scale(1.06); }
 
 /* table */

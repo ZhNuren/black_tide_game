@@ -224,6 +224,7 @@
     if (opts.playable) cls.push('playable');
     if (opts.dim) cls.push('dim');
     if (opts.win) cls.push('win');
+    if (opts.lead) cls.push('leading');
     const attrs = opts.playable ? ` data-card="${card.id}" role="button" tabindex="0"` : '';
     if (card.kind === 'num') {
       const s = SUIT_INFO[card.suit];
@@ -298,6 +299,7 @@
     else if (v.phase === 'playing') status = myTurn
       ? (v.trick.length ? '⭐ Your turn: play a card.' : '⭐ Your turn: lead the trick with any card.')
       : (v.trick.length ? `Waiting for <b>${esc(turnName)}</b> to play…` : `<b>${esc(turnName)}</b> leads this trick…`);
+    if (v.phase === 'playing' && v.takingId) status += `<div class="taking-line">Currently taking the trick: <b>${v.takingId === v.me ? 'You' : esc(nameOf(v, v.takingId))}</b></div>`;
     else if (v.phase === 'trickEnd') status = `${esc(nameOf(v, v.trickWinner))} wins the trick!`;
     else if (v.phase === 'roundEnd') status = `Round ${v.round} over.`;
     else if (v.phase === 'gameOver') status = 'Game over!';
@@ -315,9 +317,13 @@
 
     const trickPlays = v.phase === 'trickEnd' || v.trick.length ? v.trick : [];
     const trick = `<div class="trick">
-      ${trickPlays.length ? trickPlays.map((pl) => `<div class="play">
-          ${cardHTML(pl.card, { win: v.phase === 'trickEnd' && pl.pid === v.trickWinner })}
-          <div class="who">${esc(nameOf(v, pl.pid))}</div></div>`).join('')
+      ${trickPlays.length ? trickPlays.map((pl) => {
+          const done = v.phase === 'trickEnd';
+          const taking = pl.pid === (done ? v.trickWinner : v.takingId);
+          return `<div class="play ${taking ? 'taking' : ''}">
+          ${taking ? `<div class="take-tag">${done ? '🏆 wins' : '🏴‍☠️ taking'}</div>` : '<div class="take-tag empty-tag"></div>'}
+          ${cardHTML(pl.card, { win: done && taking, lead: !done && taking })}
+          <div class="who">${esc(nameOf(v, pl.pid))}</div></div>`; }).join('')
         : `<div class="empty">${v.phase === 'playing' ? (myTurn ? '⭐ You lead: play any card' : `<b>${esc(turnName)}</b> leads this trick`) : ''}</div>`}
     </div>`;
     const reveal = `<div class="reveal">${v.players.map((p, i) => `<div class="reveal-bid" style="animation-delay:${i * 120}ms">
