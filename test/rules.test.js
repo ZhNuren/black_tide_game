@@ -10,7 +10,11 @@ assert.strictEqual(W(['cannon-1', 'anchor-9', 'mutiny-1', 'coin-3'], 'anchor'), 
 assert.strictEqual(W(['cannon-1', 'mutiny-1', 'fog-1'], null), 1, 'mutiny with no numbers wins');
 assert.strictEqual(W(['fog-1', 'fog-2'], null), 0, 'all fog: first wins');
 assert.strictEqual(W(['fog-1', 'lantern-2', 'lantern-7'], null), 2, 'fog lead, next number sets suit');
-assert.strictEqual(BT.scoreFor(0, 0), 10); assert.strictEqual(BT.scoreFor(3, 3), 25); assert.strictEqual(BT.scoreFor(2, 5), -15);
+assert.strictEqual(BT.scoreFor(3, 3, 5), 60);   // exact: +20 per trick
+assert.strictEqual(BT.scoreFor(2, 5, 7), -30);  // 3 over: -10 each
+assert.strictEqual(BT.scoreFor(4, 1, 7), -30);  // 3 under: -10 each
+assert.strictEqual(BT.scoreFor(0, 0, 6), 60);   // zero made: +10 x cards
+assert.strictEqual(BT.scoreFor(0, 2, 6), -60);  // zero missed: -10 x cards
 
 // Full bot games for every table size
 let seed = 1; const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);

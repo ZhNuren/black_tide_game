@@ -143,8 +143,11 @@
     return 0; // all Fog
   }
 
-  function scoreFor(bid, won) {
-    return bid === won ? 10 + 5 * won : -5 * Math.abs(bid - won);
+  // Bid 1+: exact = +20 per trick, otherwise -10 per trick off.
+  // Bid 0: no tricks = +10 x cards dealt this round, otherwise -10 x cards dealt.
+  function scoreFor(bid, won, round) {
+    if (bid === 0) return won === 0 ? 10 * round : -10 * round;
+    return bid === won ? 20 * won : -10 * Math.abs(bid - won);
   }
 
   // Applies a player action. Returns an error string, or null on success.
@@ -217,7 +220,7 @@
         if (state.players.every((p) => state.hands[p.id].length === 0)) {
           const rows = {};
           for (const p of state.players) {
-            const bid = state.bids[p.id], won = state.tricksWon[p.id], pts = scoreFor(bid, won);
+            const bid = state.bids[p.id], won = state.tricksWon[p.id], pts = scoreFor(bid, won, state.round);
             state.scores[p.id] += pts;
             rows[p.id] = { bid, won, pts };
           }
