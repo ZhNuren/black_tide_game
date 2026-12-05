@@ -16,7 +16,7 @@ const W = (ids, trump = 'anchor') => BT.trickWinnerIndex(trick(ids), trump);
 assert.strictEqual(W(['coin-5', 'coin-14', 'gem-13']), 1, 'highest of led suit');
 assert.strictEqual(W(['coin-14', 'anchor-1', 'coin-13']), 1, 'any anchor beats other suits');
 assert.strictEqual(W(['anchor-3', 'anchor-14']), 1, 'highest anchor');
-assert.strictEqual(BT.makeDeck().length, 71);
+assert.strictEqual(BT.makeDeck().length, 73);
 assert.strictEqual(BT.makeDeck().filter((x) => x.kind === 'num').length, 56);
 
 // --- old specials
@@ -47,6 +47,19 @@ assert.strictEqual(W(['cannon-1', 'boarding-1', 'boarding-2']), 1, 'first boardi
 assert.strictEqual(W(['cannon-1', 'ghost-1']), 0, 'ghost copy of cannon: first cannon still wins');
 assert.strictEqual(W(['cannon-1', 'boarding-1', 'ghost-1']), 1, 'ghost copying boarding party: earlier boarding wins');
 assert.strictEqual(W(['coin-3', 'cannon-1', 'boarding-1', 'mutiny-1']), 0, 'mutiny switches off cannons and boarding');
+
+// --- Trident: above other suits, below trump, loses to Cannon / Boarding Party
+assert.strictEqual(W(['coin-14', 'trident-1', 'gem-13']), 1, 'trident beats non-trump numbers');
+assert.strictEqual(W(['coin-14', 'trident-1', 'anchor-1']), 2, 'any trump beats trident');
+assert.strictEqual(W(['coin-2', 'trident-1', 'anchor-1'], 'coin'), 0, 'lighthouse trump (coin) beats trident');
+assert.strictEqual(W(['trident-1', 'cannon-1']), 1, 'cannon beats trident');
+assert.strictEqual(W(['trident-1', 'cannon-1', 'boarding-1']), 2, 'boarding beats cannon, so trident loses too');
+assert.strictEqual(W(['boarding-1', 'trident-1']), 1, 'no cannon: boarding is fog, trident wins');
+assert.strictEqual(W(['trident-1', 'trident-2', 'gem-3']), 0, 'first trident wins');
+assert.strictEqual(W(['coin-9', 'trident-1', 'mutiny-1', 'coin-4']), 3, 'mutiny switches off trident');
+assert.strictEqual(W(['coin-9', 'calm-1', 'trident-1', 'coin-4']), 0, 'calm seas switches off trident');
+assert.strictEqual(W(['coin-9', 'trident-1', 'ghost-1']), 1, 'ghost copying trident: earlier trident wins');
+assert.strictEqual(W(['trident-1', 'fog-1']), 0, 'trident beats fog');
 
 // --- Whirlpool sinks, Calm Seas cancels specials; the first of the two counts
 assert.strictEqual(W(['anchor-14', 'whirlpool-1', 'cannon-1']), -1, 'whirlpool sinks the trick');
@@ -130,7 +143,7 @@ const collect = (s) => assert.strictEqual(BT.applyAction(s, null, { type: 'colle
   assert.strictEqual(d.filter((x) => x.kind === 'cannon').length, 4);
   assert.strictEqual(new Set(d.map((x) => x.id)).size, d.length, 'unique ids');
   BT.applyAction(s, 'h', { type: 'setDeck', reset: true });
-  assert.strictEqual(BT.deckSize(s.deckConfig), 71);
+  assert.strictEqual(BT.deckSize(s.deckConfig), 73);
   // everything off: still enough cards for 8 players
   for (const k of Object.keys(BT.SPECIAL_INFO)) BT.applyAction(s, 'h', { type: 'setDeck', kind: k, count: 0 });
   assert.strictEqual(BT.maxRoundsFor(8, s.deckConfig), 7);

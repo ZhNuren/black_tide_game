@@ -81,6 +81,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.2rem; }
 .card.sp-cannon { border-color: var(--red); }
 .card.sp-fog { border-color: #9fb2bf; background: linear-gradient(160deg, #6f8494, #3c4c58); }
 .card.sp-mutiny { border-color: var(--gold); }
+.card.sp-trident { border-color: #3fc1c9; background: linear-gradient(160deg, #0f4f57, #072226); }
 .card.sp-boarding { border-color: #d9a066; background: linear-gradient(160deg, #4a2f1a, #1d120a); }
 .picker button small { display: block; font-size: .75em; font-weight: 500; opacity: .8; }
 .card.sp-lighthouse { border-color: #f5d27c; background: linear-gradient(160deg, #3a3320, #15120a); }

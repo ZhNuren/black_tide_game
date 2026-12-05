@@ -15,6 +15,7 @@
   const SPECIAL_INFO = {
     cannon: { name: 'Cannon', icon: '💣', count: 2, text: 'Beats every number card. If two are played, the first one wins.' },
     boarding: { name: 'Boarding Party', icon: '🪝', count: 2, text: 'Wins the trick if a Cannon is in it (before or after). Otherwise it acts as Fog.' },
+    trident: { name: 'Trident', icon: '🔱', count: 2, text: 'Beats every number card except trump. Loses to trump, Cannons and Boarding Party. If two are played, the first wins.' },
     fog: { name: 'Fog', icon: '🌫️', count: 3, text: 'Always loses. A safe way to get rid of a card.' },
     mutiny: { name: 'Mutiny', icon: '🏴', count: 1, text: 'Cannons do nothing and the LOWEST number card wins, whatever its suit.' },
     lighthouse: { name: 'Lighthouse', icon: '🗼', count: 2, text: 'Pick the trump suit for the rest of the round, starting with this trick. Can’t win the trick itself.' },
@@ -123,8 +124,8 @@
   const missingBids = (state) => state.players.filter((p) => state.bids[p.id] === null).map((p) => p.id);
 
   function sortHand(hand) {
-    const order = { cannon: 0, boarding: 1, mutiny: 2, ghost: 3, calm: 4, whirlpool: 5, lighthouse: 10, riptide: 11, fog: 12 };
-    const key = (c) => (c.kind === 'num' ? 6 + SUITS.indexOf(c.suit) : order[c.kind]);
+    const order = { cannon: 0, boarding: 1, trident: 2, mutiny: 3, ghost: 4, calm: 5, whirlpool: 6, lighthouse: 11, riptide: 12, fog: 13 };
+    const key = (c) => (c.kind === 'num' ? 7 + SUITS.indexOf(c.suit) : order[c.kind]);
     return hand.sort((a, b) => key(a) - key(b) || (b.rank || 0) - (a.rank || 0));
   }
 
@@ -175,10 +176,10 @@
       const boarding = first('boarding'); // any firing Cannon in the trick: the first Boarding Party takes it
       return boarding >= 0 ? boarding : cannon;
     }
-    if (nums.length) {
-      const trumps = nums.filter((x) => x.c.suit === trump);
-      return highest(trumps.length ? trumps : ofLed());
-    }
+    const trumps = nums.filter((x) => x.c.suit === trump);
+    if (trumps.length) return highest(trumps);
+    if (first('trident') >= 0) return first('trident'); // above every non-trump number
+    if (nums.length) return highest(ofLed());
     return 0; // only Fog-like cards (Fog, Lighthouse, Riptide, Boarding Party without a Cannon): the first card played takes it
   }
 
@@ -367,6 +368,7 @@
     switch (card.kind) {
       case 'fog': case 'lighthouse': case 'riptide': case 'whirlpool': return 0;
       case 'boarding': return 12;
+      case 'trident': return 19;
       case 'ghost': return 8;
       case 'calm': return 10;
       case 'mutiny': return 15;
@@ -381,6 +383,7 @@
     for (const c of hand) {
       if (c.kind === 'cannon') est += 0.8;
       else if (c.kind === 'boarding') est += 0.3;
+      else if (c.kind === 'trident') est += 0.5;
       else if (c.kind === 'mutiny') est += 0.4;
       else if (c.kind === 'ghost') est += 0.3;
       else if (c.kind === 'num' && c.suit === state.trump) est += c.rank >= 10 ? 0.8 : 0.3;
