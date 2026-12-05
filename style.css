@@ -3,7 +3,7 @@
   --ink: #eef3f6; --muted: #9db3c2; --gold: #e8b64a; --gold-2: #f5d27c;
   --red: #e2574c; --green: #4fbf7a;
   --paper: #f6efdc; --paper-ink: #2a2118;
-  --anchor: #2f6fb5; --compass: #2f8f5b; --lantern: #d0642b; --coin: #b88a12;
+  --anchor: #151515; --coin: #c79a00; --gem: #1f63c4; --parrot: #1f8a4c;
   --radius: 14px;
 }
 * { box-sizing: border-box; }
@@ -71,12 +71,38 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.2rem; }
 .card .pip { font-size: 2rem; line-height: 1; }
 .card .corner { position: absolute; top: 4px; left: 7px; font-weight: 800; font-size: 1.05rem; }
 .card .corner.br { top: auto; left: auto; bottom: 4px; right: 7px; transform: rotate(180deg); }
-.suit-anchor { --c: var(--anchor); } .suit-compass { --c: var(--compass); }
-.suit-lantern { --c: var(--lantern); } .suit-coin { --c: var(--coin); }
+.suit-anchor { --c: var(--anchor); } .suit-coin { --c: var(--coin); }
+.suit-gem { --c: var(--gem); } .suit-parrot { --c: var(--parrot); }
+.card.suit-anchor { border-width: 3px; background: linear-gradient(160deg, #fffaf0, #e4dccb); }
+.card.suit-coin { background: linear-gradient(160deg, #fffbe6, #f7e9b0); }
+.card.suit-gem { background: linear-gradient(160deg, #f2f7ff, #d5e4fb); }
+.card.suit-parrot { background: linear-gradient(160deg, #f1fbf4, #cfeeda); }
 .card.special { background: linear-gradient(160deg, #23313c, #10181f); color: #fff; align-content: center; gap: .25rem; }
 .card.sp-cannon { border-color: var(--red); }
 .card.sp-fog { border-color: #9fb2bf; background: linear-gradient(160deg, #6f8494, #3c4c58); }
 .card.sp-mutiny { border-color: var(--gold); }
+.card.sp-lighthouse { border-color: #f5d27c; background: linear-gradient(160deg, #3a3320, #15120a); }
+.card.sp-ghost { border-color: #b9c7ff; background: linear-gradient(160deg, #3b3f5c, #191b2a); }
+.card.sp-riptide { border-color: #4fb3e0; background: linear-gradient(160deg, #134a66, #0a2433); }
+.card.sp-whirlpool { border-color: #8f7cf0; background: radial-gradient(circle, #3b2f7a, #120d2b); }
+.card.sp-calm { border-color: #f0a46b; background: linear-gradient(180deg, #f6b47a, #5a6f9a 70%); }
+.card .badge { position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  background: #fff; color: #222; border-radius: 99px; padding: 0 .4rem; font-size: .72rem; font-weight: 800; box-shadow: 0 2px 6px #0008; }
+.trick.sunk { background: radial-gradient(ellipse at center, #3b2f7a66, transparent 70%); }
+.trick.sunk .card { opacity: .55; transform: rotate(-4deg) scale(.95); }
+.pill.changed { border-color: var(--gold); background: #e8b64a22; }
+.picker { display: grid; gap: .7rem; justify-items: center; text-align: center; }
+.picker .row { flex-wrap: wrap; justify-content: center; }
+.suit-btn { background: #fffaf0; color: var(--c); font-weight: 800; border: 2px solid var(--c); }
+.suit-btn:hover:not(:disabled) { background: #fff; }
+.deck summary { padding: .3rem 0; }
+.deck ul { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .35rem; }
+.deck li { display: flex; align-items: center; gap: .7rem; background: #ffffff08; padding: .45rem .7rem; border-radius: 10px; }
+.deck li.off-card { opacity: .5; }
+.dk-icon { font-size: 1.5rem; }
+.dk-text { flex: 1; display: grid; } .dk-text small { color: var(--muted); }
+.stepper { display: flex; align-items: center; gap: .4rem; } .stepper b { min-width: 2.2em; text-align: center; }
+.dk-count { min-width: 2.5em; text-align: right; }
 .card .sp-name { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .card.small { width: 40px; height: 56px; border-radius: 7px; }
 .card.small .pip { font-size: 1.1rem; } .card.small .corner { font-size: .75rem; top: 2px; left: 4px; }

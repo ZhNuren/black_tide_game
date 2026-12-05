@@ -26,15 +26,21 @@
     <p><b>Goal:</b> each round, predict <i>exactly</i> how many tricks you'll win.</p>
     <ol>
       <li>Round 1 deals 1 card each, round 2 deals 2, and so on (10 rounds, fewer at big tables).</li>
-      <li>After dealing, one card is flipped. If it's a number card, its suit is <b>trump</b> this round. If it's a special card, there's no trump.</li>
+      <li>Four suits numbered 1–14: <b>⚓ black Anchors</b>, 🪙 yellow Coins, 💎 blue Gems and 🦜 green Parrots. <b>Black Anchors are always trump</b> (unless a Lighthouse changes it).</li>
       <li>Look at your cards, then <b>everyone bids at the same time</b> before the timer runs out. Bids stay hidden until all are in, then they're revealed together. If time runs out, a bid is picked for you (shown with ⏱).</li>
       <li>Play tricks: you must follow the suit of the first number card played if you can. Special cards can always be played.</li>
-      <li>The highest trump wins, otherwise the highest card of the led suit. Then the special cards change things:</li>
+      <li>The highest trump wins, otherwise the highest card of the led suit. Then the special cards change things (the host can change how many of each are in the deck):</li>
     </ol>
     <div class="rules-specials">
       <div><span class="sp-icon">💣</span><b>Cannon ×2</b>: beats every number card. If two are played, the first one wins.</div>
-      <div><span class="sp-icon">🌫️</span><b>Fog ×3</b>: always loses. Only if every card is Fog does the first Fog win.</div>
-      <div><span class="sp-icon">🏴</span><b>Mutiny ×1</b>: flips the trick. Cannons do nothing and the <b>lowest</b> number card wins, any suit. With no number cards, Mutiny wins.</div>
+      <div><span class="sp-icon">🌫️</span><b>Fog ×3</b>: always loses. A safe way to get rid of a card.</div>
+      <div><span class="sp-icon">🏴</span><b>Mutiny ×1</b>: Cannons do nothing and the <b>lowest</b> number card wins, any suit. With no number cards, Mutiny wins.</div>
+      <div><span class="sp-icon">🗼</span><b>Lighthouse ×2</b>: you pick the trump suit for the rest of the round, starting with this trick. It can't win the trick itself.</div>
+      <div><span class="sp-icon">👻</span><b>Ghost Ship ×2</b>: becomes a copy of the card played just before it. On a tie, the earlier card wins. Played first, it acts as Fog.</div>
+      <div><span class="sp-icon">🌊</span><b>Riptide ×1</b>: from the next trick on, play goes the other way around the table. It can't win the trick itself.</div>
+      <div><span class="sp-icon">🌀</span><b>Whirlpool ×1</b>: the trick sinks and nobody gets it. The player after the Whirlpool leads next.</div>
+      <div><span class="sp-icon">🌅</span><b>Calm Seas ×1</b>: all special cards in this trick do nothing; the highest card of the led suit wins, trump ignored.</div>
+      <div class="muted">Whirlpool and Calm Seas in the same trick: whichever was played first counts and cancels the other. If a trick has only Fog, Lighthouse or Riptide, the first card played takes it.</div>
     </div>
     <h3>Scoring</h3>
     <ul>
@@ -43,7 +49,8 @@
       <li>Bid 0 and win no tricks: <b>+10 × cards dealt</b> that round.</li>
       <li>Bid 0 and win any trick: <b>−10 × cards dealt</b> that round.</li>
     </ul>
-    <p class="muted">Suits: ⚓ Anchors, 🧭 Compasses, 🏮 Lanterns, 🪙 Coins, each 1–13.</p>
+    <h3>14s bonus</h3>
+    <ul><li>Win a trick containing a 14 and hit your bid exactly: <b>+10</b> for a yellow, blue or green 14, <b>+20</b> for the black 14.</li></ul>
   </dialog>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>

@@ -2,29 +2,43 @@
 (function (root) {
   'use strict';
 
-  const SUITS = ['anchor', 'compass', 'lantern', 'coin'];
+  // Anchors (black) are always trump unless a Lighthouse changes it for the round.
+  const SUITS = ['anchor', 'coin', 'gem', 'parrot'];
+  const BASE_TRUMP = 'anchor';
   const SUIT_INFO = {
-    anchor: { name: 'Anchors', icon: '⚓' },
-    compass: { name: 'Compasses', icon: '🧭' },
-    lantern: { name: 'Lanterns', icon: '🏮' },
-    coin: { name: 'Coins', icon: '🪙' },
+    anchor: { name: 'Anchors', color: 'black', icon: '⚓' },
+    coin: { name: 'Coins', color: 'yellow', icon: '🪙' },
+    gem: { name: 'Gems', color: 'blue', icon: '💎' },
+    parrot: { name: 'Parrots', color: 'green', icon: '🦜' },
   };
+  const MAX_RANK = 14;
   const SPECIAL_INFO = {
-    cannon: { name: 'Cannon', icon: '💣', count: 2, text: 'Beats every number card. If two Cannons are played, the first one wins.' },
-    fog: { name: 'Fog', icon: '🌫️', count: 3, text: 'Always loses. Only if every card in the trick is Fog does the first Fog win.' },
-    mutiny: { name: 'Mutiny', icon: '🏴', count: 1, text: 'Flips the trick: Cannons do nothing and the LOWEST number card wins, whatever its suit. With no number cards in the trick, Mutiny wins.' },
+    cannon: { name: 'Cannon', icon: '💣', count: 2, text: 'Beats every number card. If two are played, the first one wins.' },
+    fog: { name: 'Fog', icon: '🌫️', count: 3, text: 'Always loses. A safe way to get rid of a card.' },
+    mutiny: { name: 'Mutiny', icon: '🏴', count: 1, text: 'Cannons do nothing and the LOWEST number card wins, whatever its suit.' },
+    lighthouse: { name: 'Lighthouse', icon: '🗼', count: 2, text: 'Pick the trump suit for the rest of the round, starting with this trick. Can’t win the trick itself.' },
+    ghost: { name: 'Ghost Ship', icon: '👻', count: 2, text: 'Copies the card played just before it (on a tie, the earlier card wins). Played first, it acts as Fog.' },
+    riptide: { name: 'Riptide', icon: '🌊', count: 1, text: 'From the next trick on, play goes the other way around. Can’t win the trick itself.' },
+    whirlpool: { name: 'Whirlpool', icon: '🌀', count: 1, text: 'The trick sinks and nobody gets it. The player after the Whirlpool leads next.' },
+    calm: { name: 'Calm Seas', icon: '🌅', count: 1, text: 'All special cards in this trick do nothing. Highest card of the led suit wins, trump ignored.' },
   };
+  // Whirlpool vs Calm Seas: whichever is played first counts and cancels the other.
+  const CAPTURE_BONUS = { anchor: 20, coin: 10, gem: 10, parrot: 10 }; // for capturing a 14, only if your bid is exact
+
   const MIN_PLAYERS = 2;
+  const MAX_PLAYERS = 8;
   const BID_TIMES = [15, 20, 30, 45, 60, 90];
   const DEFAULT_BID_SECONDS = 30;
   const REVEAL_MS = 2500;
-  const MAX_PLAYERS = 8;
-  const DECK_SIZE = SUITS.length * 13 + 2 + 3 + 1; // 58
+  const MAX_SPECIAL_COPIES = 4;
+  // The host can change how many of each special card are in the deck (0 = off).
+  const defaultDeckConfig = () => Object.fromEntries(Object.entries(SPECIAL_INFO).map(([k, s]) => [k, s.count]));
+  const deckSize = (config = defaultDeckConfig()) => SUITS.length * MAX_RANK + Object.values(config).reduce((a, b) => a + b, 0);
 
-  function makeDeck() {
+  function makeDeck(config = defaultDeckConfig()) {
     const deck = [];
-    for (const suit of SUITS) for (let rank = 1; rank <= 13; rank++) deck.push({ id: `${suit}-${rank}`, kind: 'num', suit, rank });
-    for (const kind of Object.keys(SPECIAL_INFO)) for (let i = 1; i <= SPECIAL_INFO[kind].count; i++) deck.push({ id: `${kind}-${i}`, kind });
+    for (const suit of SUITS) for (let rank = 1; rank <= MAX_RANK; rank++) deck.push({ id: `${suit}-${rank}`, kind: 'num', suit, rank });
+    for (const kind of Object.keys(SPECIAL_INFO)) for (let i = 1; i <= (config[kind] || 0); i++) deck.push({ id: `${kind}-${i}`, kind });
     return deck;
   }
 
@@ -36,14 +50,14 @@
     return arr;
   }
 
-  const maxRoundsFor = (n) => Math.min(10, Math.floor(DECK_SIZE / n));
+  const maxRoundsFor = (n, config) => Math.min(10, Math.floor(deckSize(config) / n));
 
   function newGame() {
     return {
       phase: 'lobby', players: [], round: 0, maxRounds: 0, dealer: -1,
-      bidSeconds: DEFAULT_BID_SECONDS, bidDeadline: 0, autoBids: [],
-      hands: {}, trumpCard: null, trump: null, bids: {}, tricksWon: {},
-      turn: 0, trick: [], trickWinner: null, lastTrick: null, scores: {}, history: [],
+      bidSeconds: DEFAULT_BID_SECONDS, bidDeadline: 0, autoBids: [], deckConfig: defaultDeckConfig(),
+      hands: {}, trump: BASE_TRUMP, dir: 1, bids: {}, tricksWon: {}, bonus: {},
+      turn: 0, trick: [], trickWinner: null, trickSunk: false, lastTrick: null, scores: {}, history: [],
     };
   }
 
@@ -63,11 +77,12 @@
 
   const idx = (state, pid) => state.players.findIndex((p) => p.id === pid);
   const currentId = (state) => (state.players[state.turn] || {}).id;
+  const step = (state, from) => (from + state.dir + state.players.length) % state.players.length;
 
   function startGame(state, rng) {
     const n = state.players.length;
     if (n < MIN_PLAYERS) return `Need at least ${MIN_PLAYERS} players.`;
-    state.maxRounds = maxRoundsFor(n);
+    state.maxRounds = maxRoundsFor(n, state.deckConfig);
     state.round = 0;
     state.dealer = Math.floor((rng || Math.random)() * n);
     state.history = [];
@@ -81,18 +96,20 @@
     const n = state.players.length;
     state.round++;
     state.dealer = (state.dealer + 1) % n;
-    const deck = shuffle(makeDeck(), rng);
+    const deck = shuffle(makeDeck(state.deckConfig), rng);
     state.hands = {};
     state.players.forEach((p, i) => {
       state.hands[p.id] = sortHand(deck.slice(i * state.round, (i + 1) * state.round));
     });
-    state.trumpCard = deck[n * state.round] || null;
-    state.trump = state.trumpCard && state.trumpCard.kind === 'num' ? state.trumpCard.suit : null;
+    state.trump = BASE_TRUMP;
+    state.dir = 1;
     state.bids = {};
     state.tricksWon = {};
-    for (const p of state.players) { state.bids[p.id] = null; state.tricksWon[p.id] = 0; }
+    state.bonus = {};
+    for (const p of state.players) { state.bids[p.id] = null; state.tricksWon[p.id] = 0; state.bonus[p.id] = 0; }
     state.trick = [];
     state.trickWinner = null;
+    state.trickSunk = false;
     state.lastTrick = null;
     state.phase = 'bidding';
     state.bidDeadline = now + state.bidSeconds * 1000;
@@ -104,14 +121,17 @@
   const missingBids = (state) => state.players.filter((p) => state.bids[p.id] === null).map((p) => p.id);
 
   function sortHand(hand) {
-    const order = { cannon: 0, mutiny: 1, fog: 6 };
-    const key = (c) => (c.kind === 'num' ? 2 + SUITS.indexOf(c.suit) : order[c.kind]);
+    const order = { cannon: 0, mutiny: 1, ghost: 2, calm: 3, whirlpool: 4, lighthouse: 9, riptide: 10, fog: 11 };
+    const key = (c) => (c.kind === 'num' ? 5 + SUITS.indexOf(c.suit) : order[c.kind]);
     return hand.sort((a, b) => key(a) - key(b) || (b.rank || 0) - (a.rank || 0));
   }
 
+  // What a play counts as when resolving the trick (a Ghost Ship counts as what it copied).
+  const eff = (play) => play.as || play.card;
+
   function ledSuit(trick) {
-    const first = trick.find((p) => p.card.kind === 'num');
-    return first ? first.card.suit : null;
+    const first = trick.find((p) => eff(p).kind === 'num');
+    return first ? eff(first).suit : null;
   }
 
   function legalCards(state, pid) {
@@ -123,24 +143,37 @@
     return hand.slice();
   }
 
-  // Returns the index (into plays) of the winning play.
+  // Builds the trick entry for playing `card` now.
+  function makePlay(trick, pid, card, suit) {
+    const play = { pid, card };
+    if (card.kind === 'ghost') {
+      const prev = trick[trick.length - 1];
+      play.as = prev ? { ...eff(prev) } : { kind: 'fog' };
+    }
+    if (card.kind === 'lighthouse') play.suit = suit;
+    return play;
+  }
+
+  // Index (into plays) of the winning play, or -1 if a Whirlpool sinks the trick.
   function trickWinnerIndex(plays, trump) {
-    const at = (pred) => plays.findIndex(pred);
-    const nums = plays.map((p, i) => ({ c: p.card, i })).filter((x) => x.c.kind === 'num');
-    const best = (list, cmp) => list.reduce((a, b) => (cmp(b, a) ? b : a)).i;
-    if (at((p) => p.card.kind === 'mutiny') >= 0) {
-      if (nums.length) return best(nums, (b, a) => b.c.rank < a.c.rank);
-      return at((p) => p.card.kind === 'mutiny');
-    }
-    const cannon = at((p) => p.card.kind === 'cannon');
-    if (cannon >= 0) return cannon;
+    const kinds = plays.map((p) => eff(p).kind);
+    const first = (k) => kinds.indexOf(k);
+    const nums = plays.map((p, i) => ({ c: eff(p), i })).filter((x) => x.c.kind === 'num');
+    const best = (list, better) => list.reduce((a, b) => (better(b, a) ? b : a)).i;
+    const highest = (list) => best(list, (b, a) => b.c.rank > a.c.rank);
+    const ofLed = () => nums.filter((x) => x.c.suit === nums[0].c.suit);
+
+    const w = first('whirlpool'), calm = first('calm');
+    if (w >= 0 && (calm < 0 || w < calm)) return -1;
+    if (calm >= 0) return nums.length ? highest(ofLed()) : 0;
+
+    if (first('mutiny') >= 0) return nums.length ? best(nums, (b, a) => b.c.rank < a.c.rank) : first('mutiny');
+    if (first('cannon') >= 0) return first('cannon');
     if (nums.length) {
-      const trumps = trump ? nums.filter((x) => x.c.suit === trump) : [];
-      if (trumps.length) return best(trumps, (b, a) => b.c.rank > a.c.rank);
-      const led = nums[0].c.suit;
-      return best(nums.filter((x) => x.c.suit === led), (b, a) => b.c.rank > a.c.rank);
+      const trumps = nums.filter((x) => x.c.suit === trump);
+      return highest(trumps.length ? trumps : ofLed());
     }
-    return 0; // all Fog
+    return 0; // only Fog / Lighthouse / Riptide: the first card played takes it
   }
 
   // Bid 1+: exact = +20 per trick, otherwise -10 per trick off.
@@ -149,6 +182,9 @@
     if (bid === 0) return won === 0 ? 10 * round : -10 * round;
     return bid === won ? 20 * won : -10 * Math.abs(bid - won);
   }
+
+  // Capture bonus for real 14s in a trick (Ghost copies don't count).
+  const trickBonus = (plays) => plays.reduce((a, p) => a + (p.card.kind === 'num' && p.card.rank === MAX_RANK ? CAPTURE_BONUS[p.card.suit] : 0), 0);
 
   // Applies a player action. Returns an error string, or null on success.
   function applyAction(state, pid, action, rng) {
@@ -163,6 +199,15 @@
         const v = Number(action.value);
         if (!BID_TIMES.includes(v)) return 'Invalid timer.';
         state.bidSeconds = v;
+        return null;
+      }
+
+      case 'setDeck': {
+        if (state.phase !== 'lobby' && state.phase !== 'gameOver') return 'Change the deck between games.';
+        if (action.reset) { state.deckConfig = defaultDeckConfig(); return null; }
+        const v = Number(action.count);
+        if (!(action.kind in SPECIAL_INFO) || !Number.isInteger(v) || v < 0 || v > MAX_SPECIAL_COPIES) return 'Invalid deck setting.';
+        state.deckConfig[action.kind] = v;
         return null;
       }
 
@@ -198,31 +243,48 @@
         if (currentId(state) !== pid) return 'Not your turn.';
         const card = legalCards(state, pid).find((c) => c.id === action.cardId);
         if (!card) return 'You must follow the led suit if you can.';
+        if (card.kind === 'lighthouse' && !SUITS.includes(action.suit)) return 'Pick a trump suit for the Lighthouse.';
         state.hands[pid] = state.hands[pid].filter((c) => c.id !== card.id);
-        state.trick.push({ pid, card });
+        const play = makePlay(state.trick, pid, card, action.suit);
+        state.trick.push(play);
+        if (card.kind === 'lighthouse') state.trump = action.suit;
         if (state.trick.length === n) {
-          state.trickWinner = state.trick[trickWinnerIndex(state.trick, state.trump)].pid;
+          const wi = trickWinnerIndex(state.trick, state.trump);
+          state.trickSunk = wi < 0;
+          state.trickWinner = wi < 0 ? null : state.trick[wi].pid;
           state.phase = 'trickEnd';
         } else {
-          state.turn = (state.turn + 1) % n;
+          state.turn = step(state, state.turn);
         }
         return null;
       }
 
       case 'collect': {
         if (state.phase !== 'trickEnd') return 'No trick to collect.';
+        const plays = state.trick;
+        // each Riptide flips the direction (two in one trick cancel out)
+        plays.filter((p) => p.card.kind === 'riptide').forEach(() => { state.dir = -state.dir; });
         const w = state.trickWinner;
-        state.tricksWon[w]++;
-        state.lastTrick = { plays: state.trick, winner: w };
+        if (w) {
+          state.tricksWon[w]++;
+          state.bonus[w] += trickBonus(plays);
+          state.turn = idx(state, w);
+        } else {
+          // sunk: the player after the Whirlpool leads
+          state.turn = step(state, idx(state, plays.find((p) => eff(p).kind === 'whirlpool').pid));
+        }
+        state.lastTrick = { plays, winner: w, sunk: state.trickSunk };
         state.trick = [];
         state.trickWinner = null;
-        state.turn = idx(state, w);
+        state.trickSunk = false;
         if (state.players.every((p) => state.hands[p.id].length === 0)) {
           const rows = {};
           for (const p of state.players) {
-            const bid = state.bids[p.id], won = state.tricksWon[p.id], pts = scoreFor(bid, won, state.round);
+            const bid = state.bids[p.id], won = state.tricksWon[p.id];
+            const bonus = bid === won ? state.bonus[p.id] : 0;
+            const pts = scoreFor(bid, won, state.round) + bonus;
             state.scores[p.id] += pts;
-            rows[p.id] = { bid, won, pts };
+            rows[p.id] = { bid, won, bonus, pts };
           }
           state.history.push({ round: state.round, rows });
           state.phase = state.round >= state.maxRounds ? 'gameOver' : 'roundEnd';
@@ -237,6 +299,7 @@
         // back to the lobby with the same crew; anyone who left is dropped
         const fresh = newGame();
         fresh.bidSeconds = state.bidSeconds;
+        fresh.deckConfig = state.deckConfig;
         fresh.players = state.players.filter((p) => p.connected);
         Object.assign(state, fresh);
         return null;
@@ -261,6 +324,7 @@
   function viewFor(state, pid, now = Date.now()) {
     const myTurn = waitingOn(state) === pid;
     const hideBids = state.phase === 'bidding';
+    const wi = state.trick.length ? trickWinnerIndex(state.trick, state.trump) : null;
     return {
       phase: state.phase, round: state.round, maxRounds: state.maxRounds, me: pid,
       dealerId: (state.players[state.dealer] || {}).id || null,
@@ -275,26 +339,32 @@
         id: p.id, name: p.name, bot: p.bot, connected: p.connected,
         handCount: (state.hands[p.id] || []).length,
         bid: hideBids && p.id !== pid ? null : state.bids[p.id] ?? null,
-        hasBid: state.bids[p.id] != null, autoBid: state.autoBids.includes(p.id), won: state.tricksWon[p.id] ?? 0, score: state.scores[p.id] ?? 0,
+        hasBid: state.bids[p.id] != null, autoBid: state.autoBids.includes(p.id),
+        won: state.tricksWon[p.id] ?? 0, bonus: state.bonus[p.id] ?? 0, score: state.scores[p.id] ?? 0,
       })),
-      trumpCard: state.trumpCard, trump: state.trump,
+      trump: state.trump, baseTrump: BASE_TRUMP, dir: state.dir,
       myHand: state.hands[pid] || [],
       legalIds: myTurn && state.phase === 'playing' ? legalCards(state, pid).map((c) => c.id) : [],
-      bidSeconds: state.bidSeconds,
+      bidSeconds: state.bidSeconds, deckConfig: state.deckConfig, deckSize: deckSize(state.deckConfig),
       bidMsLeft: state.phase === 'bidding' ? Math.max(0, state.bidDeadline - now) : 0,
-      trick: state.trick, trickWinner: state.trickWinner, lastTrick: state.lastTrick,
-      // who would take the trick if it ended right now
-      takingId: state.trick.length ? state.trick[trickWinnerIndex(state.trick, state.trump)].pid : null,
+      trick: state.trick, trickWinner: state.trickWinner, trickSunk: state.trickSunk, lastTrick: state.lastTrick,
+      // who would take the trick if it ended right now (null + sinking=true if a Whirlpool would sink it)
+      takingId: wi !== null && wi >= 0 ? state.trick[wi].pid : null,
+      sinking: wi === -1,
       history: state.history,
     };
   }
 
   // ---------- Simple bots ----------
   function strength(card, trump) {
-    if (card.kind === 'fog') return 0;
-    if (card.kind === 'mutiny') return 15;
-    if (card.kind === 'cannon') return 40;
-    return card.rank + (card.suit === trump ? 20 : 0);
+    switch (card.kind) {
+      case 'fog': case 'lighthouse': case 'riptide': case 'whirlpool': return 0;
+      case 'ghost': return 8;
+      case 'calm': return 10;
+      case 'mutiny': return 15;
+      case 'cannon': return 45;
+      default: return card.rank + (card.suit === trump ? 20 : 0);
+    }
   }
 
   function botBid(state, pid) {
@@ -303,8 +373,9 @@
     for (const c of hand) {
       if (c.kind === 'cannon') est += 0.9;
       else if (c.kind === 'mutiny') est += 0.4;
-      else if (c.kind === 'num' && c.suit === state.trump) est += c.rank >= 9 ? 0.8 : 0.3;
-      else if (c.kind === 'num' && c.rank >= 12) est += 0.5;
+      else if (c.kind === 'ghost') est += 0.3;
+      else if (c.kind === 'num' && c.suit === state.trump) est += c.rank >= 10 ? 0.8 : 0.3;
+      else if (c.kind === 'num' && c.rank >= 13) est += 0.5;
     }
     const bid = Math.max(0, Math.min(state.round, Math.round(est)));
     return { type: 'bid', value: bid };
@@ -314,16 +385,21 @@
     const legal = legalCards(state, pid);
     const wantMore = state.tricksWon[pid] < state.bids[pid];
     const wouldWin = (c) => {
-      const plays = state.trick.concat([{ pid, card: c }]);
-      return plays[trickWinnerIndex(plays, state.trump)].pid === pid;
+      const plays = state.trick.concat([makePlay(state.trick, pid, c, BASE_TRUMP)]);
+      const wi = trickWinnerIndex(plays, state.trump);
+      return wi >= 0 && plays[wi].pid === pid;
     };
     const s = (c) => strength(c, state.trump);
     const winners = legal.filter(wouldWin).sort((a, b) => s(a) - s(b));
     const losers = legal.filter((c) => !wouldWin(c)).sort((a, b) => s(a) - s(b));
-    let card;
-    if (wantMore) card = winners[0] || losers[0];
-    else card = losers[losers.length - 1] || winners[0];
-    return { type: 'play', cardId: card.id };
+    const card = wantMore ? winners[0] || losers[0] : losers[losers.length - 1] || winners[0];
+    const action = { type: 'play', cardId: card.id };
+    if (card.kind === 'lighthouse') {
+      // make trump the suit we hold the most of (or our strongest)
+      const count = (suit) => state.hands[pid].filter((c) => c.suit === suit).reduce((a, c) => a + 1 + c.rank / 20, 0);
+      action.suit = SUITS.slice().sort((a, b) => count(b) - count(a))[0];
+    }
+    return action;
   }
 
   function botAction(state, pid) {
@@ -333,9 +409,9 @@
   }
 
   const BT = {
-    SUITS, SUIT_INFO, SPECIAL_INFO, MIN_PLAYERS, MAX_PLAYERS, BID_TIMES, REVEAL_MS, missingBids,
-    makeDeck, shuffle, maxRoundsFor, newGame, addPlayer, removePlayer, applyAction,
-    legalCards, trickWinnerIndex, scoreFor, waitingOn, viewFor, botAction,
+    SUITS, SUIT_INFO, SPECIAL_INFO, CAPTURE_BONUS, BASE_TRUMP, MAX_RANK, MIN_PLAYERS, MAX_PLAYERS, BID_TIMES, REVEAL_MS, MAX_SPECIAL_COPIES,
+    defaultDeckConfig, deckSize, makeDeck, shuffle, maxRoundsFor, newGame, addPlayer, removePlayer, applyAction, missingBids,
+    legalCards, makePlay, trickWinnerIndex, scoreFor, waitingOn, viewFor, botAction,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = BT;
   else root.BT = BT;

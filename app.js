@@ -99,7 +99,7 @@
     hostSync();
   }
 
-  const HOST_ONLY = new Set(['start', 'next', 'addBot', 'kick', 'restart', 'setTimer', 'abort']);
+  const HOST_ONLY = new Set(['start', 'next', 'addBot', 'kick', 'restart', 'setTimer', 'abort', 'setDeck']);
   const INTERNAL = new Set(['collect', 'bidTimeout', 'startPlay']);
   function hostAct(pid, action, conn) {
     const g = S.game;
@@ -234,8 +234,13 @@
     }
     const sp = SPECIAL_INFO[card.kind];
     cls.push('special', 'sp-' + card.kind);
+    // in a trick: show what a Ghost Ship copied, and which trump a Lighthouse picked
+    const pl = opts.play;
+    let badge = '';
+    if (pl && pl.as) badge = `<span class="badge" title="Copying">= ${pl.as.kind === 'num' ? pl.as.rank + SUIT_INFO[pl.as.suit].icon : SPECIAL_INFO[pl.as.kind].icon}</span>`;
+    if (pl && pl.suit) badge = `<span class="badge" title="New trump">→ ${SUIT_INFO[pl.suit].icon}</span>`;
     return `<div class="${cls.join(' ')}"${attrs} title="${sp.name}: ${esc(sp.text)}">
-      <span class="pip">${sp.icon}</span><span class="sp-name">${sp.name}</span></div>`;
+      <span class="pip">${sp.icon}</span><span class="sp-name">${sp.name}</span>${badge}</div>`;
   }
 
   function nameOf(v, pid) { const p = v.players.find((x) => x.id === pid); return p ? p.name : '?'; }
@@ -246,9 +251,9 @@
     const name = esc(store.get('bt-name', ''));
     return `<section class="home">
       <div class="hero">
-        <div class="hero-cards">${cardHTML({ kind: 'cannon' })}${cardHTML({ kind: 'num', suit: 'coin', rank: 13 })}${cardHTML({ kind: 'mutiny' })}</div>
+        <div class="hero-cards">${cardHTML({ kind: 'cannon' })}${cardHTML({ kind: 'num', suit: 'anchor', rank: 14 })}${cardHTML({ kind: 'mutiny' })}</div>
         <h1>Black Tide</h1>
-        <p>Bid exactly how many tricks you'll take. Cannons blast, fog hides, and one Mutiny turns the table upside down.</p>
+        <p>Bid exactly how many tricks you'll take. Black Anchors rule the sea, Cannons blast, Ghost Ships copy, and a Whirlpool can swallow everything.</p>
       </div>
       <form class="panel" id="home-form">
         <label>Your name <input id="name" maxlength="16" required value="${name}" placeholder="e.g. Anne Bonny" autocomplete="nickname"></label>
@@ -281,10 +286,29 @@
           <button data-act="addBot" ${v.players.length >= BT.MAX_PLAYERS ? 'disabled' : ''}>+ Add bot</button>
           <button class="primary" data-act="start" ${v.players.length < 2 ? 'disabled' : ''}>Set sail (start)</button>
         </div>
-        <button class="ghost small close-room" data-act="closeRoom">Close room &amp; back to menu</button>
-        <p class="muted">${v.players.length < 2 ? 'Need at least 2 players. Add a bot to try it solo.' : `${BT.maxRoundsFor(v.players.length)} rounds with this many players.`} Keep this tab open: your browser runs the game.</p>`
-      : `<p class="muted">Bidding timer: ${v.bidSeconds}s. Waiting for the host to start…</p>`}
+        <p class="muted">${v.players.length < 2 ? 'Need at least 2 players. Add a bot to try it solo.' : `${BT.maxRoundsFor(v.players.length, v.deckConfig)} rounds with this many players.`} Keep this tab open: your browser runs the game.</p>
+        ${renderDeck(v, true)}
+        <button class="ghost small close-room" data-act="closeRoom">Close room &amp; back to menu</button>`
+      : `<p class="muted">Bidding timer: ${v.bidSeconds}s. Waiting for the host to start…</p>${renderDeck(v, false)}`}
     </section>`;
+  }
+
+  function renderDeck(v, editable) {
+    const rows = Object.entries(SPECIAL_INFO).map(([k, sp]) => {
+      const n = v.deckConfig[k];
+      return `<li class="${n ? '' : 'off-card'}">
+        <span class="dk-icon">${sp.icon}</span>
+        <span class="dk-text"><b>${sp.name}</b><small>${esc(sp.text)}</small></span>
+        ${editable ? `<span class="stepper">
+            <button class="small" data-deck="${k}" data-n="${n - 1}" ${n <= 0 ? 'disabled' : ''} aria-label="Fewer ${sp.name}">−</button>
+            <b>${n || 'off'}</b>
+            <button class="small" data-deck="${k}" data-n="${n + 1}" ${n >= BT.MAX_SPECIAL_COPIES ? 'disabled' : ''} aria-label="More ${sp.name}">+</button></span>`
+        : `<b class="dk-count">${n ? '×' + n : 'off'}</b>`}</li>`;
+    }).join('');
+    return `<details class="deck" ${editable ? 'open' : ''}><summary>Deck: <b>${v.deckSize}</b> cards
+        <span class="muted">(56 numbered 1–14 in ⚓ black · 🪙 yellow · 💎 blue · 🦜 green, plus specials)</span></summary>
+      <ul>${rows}</ul>
+      ${editable ? '<button class="ghost small" data-deck-reset>Reset to default</button>' : ''}</details>`;
   }
 
   function renderTable(v) {
@@ -300,11 +324,12 @@
       ? (v.trick.length ? '⭐ Your turn: play a card.' : '⭐ Your turn: lead the trick with any card.')
       : (v.trick.length ? `Waiting for <b>${esc(turnName)}</b> to play…` : `<b>${esc(turnName)}</b> leads this trick…`);
     if (v.phase === 'playing' && v.takingId) status += `<div class="taking-line">Currently taking the trick: <b>${v.takingId === v.me ? 'You' : esc(nameOf(v, v.takingId))}</b></div>`;
-    else if (v.phase === 'trickEnd') status = `${esc(nameOf(v, v.trickWinner))} wins the trick!`;
+    else if (v.phase === 'playing' && v.sinking) status += `<div class="taking-line">🌀 The Whirlpool is sinking this trick: nobody gets it</div>`;
+    else if (v.phase === 'trickEnd') status = v.trickSunk ? '🌀 The trick sinks! Nobody gets it.' : `<b>${v.trickWinner === v.me ? 'You' : esc(nameOf(v, v.trickWinner))}</b> ${v.trickWinner === v.me ? 'win' : 'wins'} the trick!`;
     else if (v.phase === 'roundEnd') status = `Round ${v.round} over.`;
     else if (v.phase === 'gameOver') status = 'Game over!';
 
-    const trumpText = v.trump ? `${SUIT_INFO[v.trump].icon} ${SUIT_INFO[v.trump].name}` : 'No trump';
+    const trumpText = `${SUIT_INFO[v.trump].icon} ${SUIT_INFO[v.trump].name}`;
 
     const scoreboard = `<div class="scoreboard panel">
       <table><thead><tr><th>Crew</th><th>Bid</th><th>Won</th><th>Score</th></tr></thead><tbody>
@@ -316,13 +341,13 @@
       </tbody></table></div>`;
 
     const trickPlays = v.phase === 'trickEnd' || v.trick.length ? v.trick : [];
-    const trick = `<div class="trick">
+    const trick = `<div class="trick ${(v.phase === 'trickEnd' && v.trickSunk) || (v.phase === 'playing' && v.sinking) ? 'sunk' : ''}">
       ${trickPlays.length ? trickPlays.map((pl) => {
           const done = v.phase === 'trickEnd';
           const taking = pl.pid === (done ? v.trickWinner : v.takingId);
           return `<div class="play ${taking ? 'taking' : ''}">
           ${taking ? `<div class="take-tag">${done ? '🏆 wins' : '🏴‍☠️ taking'}</div>` : '<div class="take-tag empty-tag"></div>'}
-          ${cardHTML(pl.card, { win: done && taking, lead: !done && taking })}
+          ${cardHTML(pl.card, { win: done && taking, lead: !done && taking, play: pl })}
           <div class="who">${esc(nameOf(v, pl.pid))}</div></div>`; }).join('')
         : `<div class="empty">${v.phase === 'playing' ? (myTurn ? '⭐ You lead: play any card' : `<b>${esc(turnName)}</b> leads this trick`) : ''}</div>`}
     </div>`;
@@ -330,7 +355,12 @@
         <div class="num">${p.bid}</div><div class="who">${esc(p.name)}${p.autoBid ? ' ⏱' : ''}</div></div>`).join('')}</div>`;
 
     let action = '';
-    if (v.phase === 'bidding') {
+    const lh = S.lighthouse && v.phase === 'playing' && myTurn && v.legalIds.includes(S.lighthouse) ? S.lighthouse : null;
+    if (lh) {
+      action = `<div class="picker panel"><b>🗼 Lighthouse: pick the trump suit for the rest of the round</b>
+        <div class="row">${BT.SUITS.map((s) => `<button class="suit-btn suit-${s}" data-lh-suit="${s}">${SUIT_INFO[s].icon} ${SUIT_INFO[s].name}</button>`).join('')}</div>
+        <button class="ghost small" data-lh-cancel>Cancel</button></div>`;
+    } else if (v.phase === 'bidding') {
       action = `<div id="countdown" class="countdown"><div class="bar"><i></i></div><span class="secs"></span></div>
         ${me && !me.hasBid ? `<div class="bids">${Array.from({ length: v.round + 1 }, (_, i) => `<button class="bid" data-bid="${i}">${i}</button>`).join('')}</div>` : ''}`;
     } else if (v.phase === 'roundEnd' || v.phase === 'gameOver') {
@@ -347,7 +377,8 @@
         ${S.role === 'host' ? '<button class="ghost small end-game" data-act="abort">⏹ End game</button>' : ''}
         <div class="pill">Round <b>${v.round}</b> / ${v.maxRounds}</div>
         <div class="pill" title="Dealer this round">🃏 Dealer: <b>${esc(nameOf(v, v.dealerId))}</b></div>
-        <div class="pill trumpbox">Trump: <b>${trumpText}</b>${v.trumpCard ? cardHTML(v.trumpCard, { small: true }) : ''}</div>
+        <div class="pill trumpbox ${v.trump !== v.baseTrump ? 'changed' : ''}" title="${v.trump !== v.baseTrump ? 'Changed by a Lighthouse for the rest of this round' : 'Black Anchors are always trump'}">Trump: <b>${trumpText}</b>${v.trump !== v.baseTrump ? ' 🗼' : ''}</div>
+        ${v.dir < 0 ? '<div class="pill changed" title="A Riptide reversed the order of play">🌊 Play order reversed ↺</div>' : ''}
         ${me && me.bid !== null ? `<div class="pill">You: <b>${me.won}</b> of <b>${me.bid}</b></div>` : ''}
       </div>
       <div class="layout">
@@ -377,8 +408,8 @@
     }
     return `<div class="summary panel">
       <h3>Round ${last.round} results</h3>
-      <table><thead><tr><th></th><th>Bid</th><th>Won</th><th>Points</th></tr></thead><tbody>
-      ${v.players.map((p) => { const r = last.rows[p.id]; return `<tr><td>${esc(p.name)}</td><td>${r.bid}</td><td>${r.won}</td>
+      <table><thead><tr><th></th><th>Bid</th><th>Won</th><th title="Captured 14s (only with an exact bid)">14s bonus</th><th>Points</th></tr></thead><tbody>
+      ${v.players.map((p) => { const r = last.rows[p.id]; return `<tr><td>${esc(p.name)}</td><td>${r.bid}</td><td>${r.won}</td><td>${r.bonus ? '+' + r.bonus : '–'}</td>
         <td class="${r.pts >= 0 ? 'pos' : 'neg'}">${r.pts > 0 ? '+' : ''}${r.pts}</td></tr>`; }).join('')}
       </tbody></table>
       ${isHost ? '<button class="primary" data-act="next">Deal next round</button>' : '<p class="muted">Waiting for the host to deal…</p>'}
@@ -406,7 +437,7 @@
 
   // ---------- events ----------
   $app.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-go],[data-act],[data-bid],[data-card],[data-kick]');
+    const t = e.target.closest('[data-go],[data-act],[data-bid],[data-card],[data-kick],[data-deck],[data-deck-reset],[data-lh-suit],[data-lh-cancel]');
     if (!t) return;
     if (t.dataset.go) {
       e.preventDefault();
@@ -430,7 +461,14 @@
       if (S.view.players.length < 2 || confirm('Close the room? Everyone will be disconnected.')) hostCloseRoom();
     } else if (t.dataset.act) act({ type: t.dataset.act });
     else if (t.dataset.bid) act({ type: 'bid', value: Number(t.dataset.bid) });
-    else if (t.dataset.card) act({ type: 'play', cardId: t.dataset.card });
+    else if (t.dataset.card) {
+      if (t.dataset.card.startsWith('lighthouse')) { S.lighthouse = t.dataset.card; render(); }
+      else act({ type: 'play', cardId: t.dataset.card });
+    }
+    else if (t.dataset.lhSuit) { const id = S.lighthouse; S.lighthouse = null; act({ type: 'play', cardId: id, suit: t.dataset.lhSuit }); }
+    else if ('lhCancel' in t.dataset) { S.lighthouse = null; render(); }
+    else if (t.dataset.deck) act({ type: 'setDeck', kind: t.dataset.deck, count: Number(t.dataset.n) });
+    else if ('deckReset' in t.dataset) act({ type: 'setDeck', reset: true });
     else if (t.dataset.kick) act({ type: 'kick', pid: t.dataset.kick });
   });
   $app.addEventListener('keydown', (e) => {
