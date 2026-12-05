@@ -99,7 +99,7 @@
     hostSync();
   }
 
-  const HOST_ONLY = new Set(['start', 'next', 'addBot', 'kick', 'restart', 'setTimer', 'abort', 'setDeck']);
+  const HOST_ONLY = new Set(['start', 'next', 'addBot', 'kick', 'restart', 'setTimer', 'abort', 'setDeck', 'setTrump']);
   const INTERNAL = new Set(['collect', 'bidTimeout', 'startPlay']);
   function hostAct(pid, action, conn) {
     const g = S.game;
@@ -253,7 +253,7 @@
       <div class="hero">
         <div class="hero-cards">${cardHTML({ kind: 'cannon' })}${cardHTML({ kind: 'num', suit: 'anchor', rank: 14 })}${cardHTML({ kind: 'mutiny' })}</div>
         <h1>Black Tide</h1>
-        <p>Bid exactly how many tricks you'll take. Black Anchors rule the sea, Cannons blast, Ghost Ships copy, and a Whirlpool can swallow everything.</p>
+        <p>Bid exactly how many tricks you'll take. Trump rules the sea, Cannons blast, Ghost Ships copy, and a Whirlpool can swallow everything.</p>
       </div>
       <form class="panel" id="home-form">
         <label>Your name <input id="name" maxlength="16" required value="${name}" placeholder="e.g. Anne Bonny" autocomplete="nickname"></label>
@@ -282,6 +282,8 @@
         ${isHost && p.id !== v.me ? `<button class="ghost small" data-kick="${p.id}">Remove</button>` : ''}</li>`).join('')}</ul>
       ${isHost ? `<label class="row timer-pick">Bidding timer
           <select id="bid-timer">${BT.BID_TIMES.map((t) => `<option value="${t}" ${t === v.bidSeconds ? 'selected' : ''}>${t} seconds</option>`).join('')}</select></label>
+        <label class="row timer-pick">Trump suit
+          <select id="trump-pick">${BT.TRUMP_SETTINGS.map((t) => `<option value="${t}" ${t === v.trumpSetting ? 'selected' : ''}>${trumpSettingText(t)}</option>`).join('')}</select></label>
         <div class="row">
           <button data-act="addBot" ${v.players.length >= BT.MAX_PLAYERS ? 'disabled' : ''}>+ Add bot</button>
           <button class="primary" data-act="start" ${v.players.length < 2 ? 'disabled' : ''}>Set sail (start)</button>
@@ -289,8 +291,12 @@
         <p class="muted">${v.players.length < 2 ? 'Need at least 2 players. Add a bot to try it solo.' : `${BT.maxRoundsFor(v.players.length, v.deckConfig)} rounds with this many players.`} Keep this tab open: your browser runs the game.</p>
         ${renderDeck(v, true)}
         <button class="ghost small close-room" data-act="closeRoom">Close room &amp; back to menu</button>`
-      : `<p class="muted">Bidding timer: ${v.bidSeconds}s. Waiting for the host to start…</p>${renderDeck(v, false)}`}
+      : `<p class="muted">Bidding timer: ${v.bidSeconds}s · Trump: ${trumpSettingText(v.trumpSetting)}. Waiting for the host to start…</p>${renderDeck(v, false)}`}
     </section>`;
+  }
+
+  function trumpSettingText(t) {
+    return t === 'random' ? '🎲 Random each round' : `${SUIT_INFO[t].icon} ${SUIT_INFO[t].name} (${SUIT_INFO[t].color})`;
   }
 
   function renderDeck(v, editable) {
@@ -377,7 +383,7 @@
         ${S.role === 'host' ? '<button class="ghost small end-game" data-act="abort">⏹ End game</button>' : ''}
         <div class="pill">Round <b>${v.round}</b> / ${v.maxRounds}</div>
         <div class="pill" title="Dealer this round">🃏 Dealer: <b>${esc(nameOf(v, v.dealerId))}</b></div>
-        <div class="pill trumpbox ${v.trump !== v.baseTrump ? 'changed' : ''}" title="${v.trump !== v.baseTrump ? 'Changed by a Lighthouse for the rest of this round' : 'Black Anchors are always trump'}">Trump: <b>${trumpText}</b>${v.trump !== v.baseTrump ? ' 🗼' : ''}</div>
+        <div class="pill trumpbox ${v.trump !== v.baseTrump ? 'changed' : ''}" title="${v.trump !== v.baseTrump ? 'Changed by a Lighthouse for the rest of this round' : v.trumpSetting === 'random' ? 'Random trump: picked for this round' : SUIT_INFO[v.trump].name + ' are always trump'}">Trump: <b>${trumpText}</b>${v.trump !== v.baseTrump ? ' 🗼' : v.trumpSetting === 'random' ? ' 🎲' : ''}</div>
         ${v.dir < 0 ? '<div class="pill changed" title="A Riptide reversed the order of play">🌊 Play order reversed ↺</div>' : ''}
         ${me && me.bid !== null ? `<div class="pill">You: <b>${me.won}</b> of <b>${me.bid}</b></div>` : ''}
       </div>
@@ -476,7 +482,10 @@
     if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.card) { e.preventDefault(); e.target.click(); }
   });
   $app.addEventListener('submit', (e) => e.preventDefault());
-  $app.addEventListener('change', (e) => { if (e.target.id === 'bid-timer') act({ type: 'setTimer', value: Number(e.target.value) }); });
+  $app.addEventListener('change', (e) => {
+    if (e.target.id === 'bid-timer') act({ type: 'setTimer', value: Number(e.target.value) });
+    if (e.target.id === 'trump-pick') act({ type: 'setTrump', value: e.target.value });
+  });
 
   // The Rules window follows the deck the host set up (counts, and cards switched off).
   function renderRules() {
@@ -493,6 +502,10 @@
       '<div class="muted">If a trick has only cards that act as Fog, the first card played takes it.</div>' +
       (off.length ? `<div class="muted">Not in this deck: ${off.map((k) => SPECIAL_INFO[k].icon + ' ' + SPECIAL_INFO[k].name).join(', ')}.</div>` : '');
     document.getElementById('rules-lh-note').hidden = !on('lighthouse');
+    const ts = (S.view && S.view.trumpSetting) || BT.BASE_TRUMP;
+    document.getElementById('rules-trump').innerHTML = ts === 'random'
+      ? '<b>Trump is a random suit, picked fresh each round</b>'
+      : `<b>${SUIT_INFO[ts].icon} ${SUIT_INFO[ts].color} ${SUIT_INFO[ts].name} are always trump</b>`;
     document.getElementById('rules-cannon-bonus').hidden = !on('cannon');
   }
   document.getElementById('rules-btn').addEventListener('click', () => { renderRules(); document.getElementById('rules').showModal(); });

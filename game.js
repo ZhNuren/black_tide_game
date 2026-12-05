@@ -4,7 +4,8 @@
 
   // Anchors (black) are always trump unless a Lighthouse changes it for the round.
   const SUITS = ['anchor', 'coin', 'gem', 'parrot'];
-  const BASE_TRUMP = 'anchor';
+  const BASE_TRUMP = 'anchor'; // default; the host can pick another suit or 'random' (new suit each round)
+  const TRUMP_SETTINGS = [...['anchor', 'coin', 'gem', 'parrot'], 'random'];
   const SUIT_INFO = {
     anchor: { name: 'Anchors', color: 'black', icon: '⚓' },
     coin: { name: 'Coins', color: 'yellow', icon: '🪙' },
@@ -25,7 +26,9 @@
     calm: { name: 'Calm Seas', icon: '🌅', count: 1, text: 'All special cards in this trick do nothing. Highest card of the led suit wins, trump ignored.' },
   };
   // Whirlpool vs Calm Seas: whichever is played first counts and cancels the other.
-  const CAPTURE_BONUS = { anchor: 20, coin: 10, gem: 10, parrot: 10 }; // for capturing a 14, only if your bid is exact
+  // For capturing a 14, only if your bid is exact: the trump 14 (trump at the time) is worth more.
+  const TRUMP_14_BONUS = 20;
+  const OTHER_14_BONUS = 10;
   const CANNON_BONUS = 20; // for each Cannon in a trick you win, only if your bid is exact
 
   const MIN_PLAYERS = 2;
@@ -59,6 +62,7 @@
     return {
       phase: 'lobby', players: [], round: 0, maxRounds: 0, dealer: -1,
       bidSeconds: DEFAULT_BID_SECONDS, bidDeadline: 0, autoBids: [], deckConfig: defaultDeckConfig(),
+      trumpSetting: BASE_TRUMP, roundTrump: BASE_TRUMP,
       hands: {}, trump: BASE_TRUMP, dir: 1, bids: {}, tricksWon: {}, bonus: {},
       turn: 0, trick: [], trickWinner: null, trickSunk: false, lastTrick: null, scores: {}, history: [],
     };
@@ -104,7 +108,8 @@
     state.players.forEach((p, i) => {
       state.hands[p.id] = sortHand(deck.slice(i * state.round, (i + 1) * state.round));
     });
-    state.trump = BASE_TRUMP;
+    state.roundTrump = state.trumpSetting === 'random' ? SUITS[Math.floor((rng || Math.random)() * SUITS.length)] : state.trumpSetting;
+    state.trump = state.roundTrump;
     state.dir = 1;
     state.bids = {};
     state.tricksWon = {};
@@ -191,8 +196,9 @@
   }
 
   // Capture bonus for real 14s and Cannons in a trick (Ghost copies don't count).
-  const cardBonus = (card) => (card.kind === 'num' && card.rank === MAX_RANK ? CAPTURE_BONUS[card.suit] : card.kind === 'cannon' ? CANNON_BONUS : 0);
-  const trickBonus = (plays) => plays.reduce((a, p) => a + cardBonus(p.card), 0);
+  const cardBonus = (card, trump) => (card.kind === 'num' && card.rank === MAX_RANK ? (card.suit === trump ? TRUMP_14_BONUS : OTHER_14_BONUS)
+    : card.kind === 'cannon' ? CANNON_BONUS : 0);
+  const trickBonus = (plays, trump) => plays.reduce((a, p) => a + cardBonus(p.card, trump), 0);
 
   // Applies a player action. Returns an error string, or null on success.
   function applyAction(state, pid, action, rng) {
@@ -207,6 +213,13 @@
         const v = Number(action.value);
         if (!BID_TIMES.includes(v)) return 'Invalid timer.';
         state.bidSeconds = v;
+        return null;
+      }
+
+      case 'setTrump': {
+        if (state.phase !== 'lobby' && state.phase !== 'gameOver') return 'Change trump between games.';
+        if (!TRUMP_SETTINGS.includes(action.value)) return 'Invalid trump setting.';
+        state.trumpSetting = action.value;
         return null;
       }
 
@@ -275,7 +288,7 @@
         const w = state.trickWinner;
         if (w) {
           state.tricksWon[w]++;
-          state.bonus[w] += trickBonus(plays);
+          state.bonus[w] += trickBonus(plays, state.trump);
           state.turn = idx(state, w);
         } else {
           // sunk: the player after the Whirlpool leads
@@ -307,6 +320,7 @@
         // back to the lobby with the same crew; anyone who left is dropped
         const fresh = newGame();
         fresh.bidSeconds = state.bidSeconds;
+        fresh.trumpSetting = state.trumpSetting;
         fresh.deckConfig = state.deckConfig;
         fresh.players = state.players.filter((p) => p.connected);
         Object.assign(state, fresh);
@@ -350,7 +364,7 @@
         hasBid: state.bids[p.id] != null, autoBid: state.autoBids.includes(p.id),
         won: state.tricksWon[p.id] ?? 0, bonus: state.bonus[p.id] ?? 0, score: state.scores[p.id] ?? 0,
       })),
-      trump: state.trump, baseTrump: BASE_TRUMP, dir: state.dir,
+      trump: state.trump, baseTrump: state.roundTrump, trumpSetting: state.trumpSetting, dir: state.dir,
       myHand: state.hands[pid] || [],
       legalIds: myTurn && state.phase === 'playing' ? legalCards(state, pid).map((c) => c.id) : [],
       bidSeconds: state.bidSeconds, deckConfig: state.deckConfig, deckSize: deckSize(state.deckConfig),
@@ -397,7 +411,7 @@
     const legal = legalCards(state, pid);
     const wantMore = state.tricksWon[pid] < state.bids[pid];
     const wouldWin = (c) => {
-      const plays = state.trick.concat([makePlay(state.trick, pid, c, BASE_TRUMP)]);
+      const plays = state.trick.concat([makePlay(state.trick, pid, c, state.trump)]);
       const wi = trickWinnerIndex(plays, state.trump);
       return wi >= 0 && plays[wi].pid === pid;
     };
@@ -421,7 +435,7 @@
   }
 
   const BT = {
-    SUITS, SUIT_INFO, SPECIAL_INFO, CAPTURE_BONUS, CANNON_BONUS, BASE_TRUMP, MAX_RANK, MIN_PLAYERS, MAX_PLAYERS, BID_TIMES, REVEAL_MS, MAX_SPECIAL_COPIES,
+    SUITS, SUIT_INFO, SPECIAL_INFO, TRUMP_14_BONUS, OTHER_14_BONUS, CANNON_BONUS, BASE_TRUMP, TRUMP_SETTINGS, MAX_RANK, MIN_PLAYERS, MAX_PLAYERS, BID_TIMES, REVEAL_MS, MAX_SPECIAL_COPIES,
     defaultDeckConfig, deckSize, makeDeck, shuffle, maxRoundsFor, newGame, addPlayer, removePlayer, applyAction, missingBids,
     legalCards, makePlay, trickWinnerIndex, scoreFor, waitingOn, viewFor, botAction,
   };

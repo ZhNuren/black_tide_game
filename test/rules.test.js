@@ -131,6 +131,36 @@ const collect = (s) => assert.strictEqual(BT.applyAction(s, null, { type: 'colle
   assert.deepStrictEqual(Object.values(s.tricksWon), [0, 0, 0]);
 }
 
+// --- trump setting and trump-14 bonus
+{
+  const s = BT.newGame();
+  ['a', 'b'].forEach((id) => BT.addPlayer(s, { id, name: id }));
+  assert.notStrictEqual(BT.applyAction(s, 'a', { type: 'setTrump', value: 'purple' }), null);
+  assert.strictEqual(BT.applyAction(s, 'a', { type: 'setTrump', value: 'gem' }), null);
+  BT.applyAction(s, 'a', { type: 'start' });
+  assert.strictEqual(s.trump, 'gem'); assert.strictEqual(BT.viewFor(s, 'a').baseTrump, 'gem');
+  assert.notStrictEqual(BT.applyAction(s, 'a', { type: 'setTrump', value: 'coin' }), null, 'locked during a game');
+  BT.applyAction(s, 'a', { type: 'abort' });
+  assert.strictEqual(s.trumpSetting, 'gem', 'trump setting survives abort');
+  BT.applyAction(s, 'a', { type: 'setTrump', value: 'random' });
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) { BT.applyAction(s, 'a', { type: 'start' }); seen.add(s.trump); BT.applyAction(s, 'a', { type: 'abort' }); }
+  assert.strictEqual(seen.size, 4, 'random trump uses all suits');
+}
+{ // gem trump: gem 14 = +20, anchor 14 = +10
+  const s = rigged({ a: ['gem-14', 'anchor-14'], b: ['gem-2', 'anchor-3'] }, { a: 2, b: 0 });
+  s.trump = 'gem';
+  play(s, 'a', 'gem-14'); play(s, 'b', 'gem-2'); collect(s);
+  assert.strictEqual(s.bonus.a, 20);
+  play(s, 'a', 'anchor-14'); play(s, 'b', 'anchor-3'); collect(s);
+  assert.strictEqual(s.bonus.a, 30);
+}
+{ // lighthouse-changed trump counts at the time the trick is won
+  const s = rigged({ a: ['lighthouse-1', 'coin-2'], b: ['coin-14', 'coin-3'] }, { a: 1, b: 1 });
+  play(s, 'a', 'lighthouse-1', 'coin'); play(s, 'b', 'coin-14'); collect(s);
+  assert.strictEqual(s.bonus.b, 20, 'coin 14 is the trump 14 after the lighthouse');
+}
+
 // --- deck settings
 {
   const s = BT.newGame();
