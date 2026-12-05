@@ -15,6 +15,9 @@
     mutiny: { name: 'Mutiny', icon: '🏴', count: 1, text: 'Flips the trick: Cannons do nothing and the LOWEST number card wins, whatever its suit. With no number cards in the trick, Mutiny wins.' },
   };
   const MIN_PLAYERS = 2;
+  const BID_TIMES = [15, 20, 30, 45, 60, 90];
+  const DEFAULT_BID_SECONDS = 30;
+  const REVEAL_MS = 2500;
   const MAX_PLAYERS = 8;
   const DECK_SIZE = SUITS.length * 13 + 2 + 3 + 1; // 58
 
@@ -38,6 +41,7 @@
   function newGame() {
     return {
       phase: 'lobby', players: [], round: 0, maxRounds: 0, dealer: -1,
+      bidSeconds: DEFAULT_BID_SECONDS, bidDeadline: 0, autoBids: [],
       hands: {}, trumpCard: null, trump: null, bids: {}, tricksWon: {},
       turn: 0, trick: [], trickWinner: null, lastTrick: null, scores: {}, history: [],
     };
@@ -73,7 +77,7 @@
     return null;
   }
 
-  function startRound(state, rng) {
+  function startRound(state, rng, now = Date.now()) {
     const n = state.players.length;
     state.round++;
     state.dealer = (state.dealer + 1) % n;
@@ -91,21 +95,18 @@
     state.trickWinner = null;
     state.lastTrick = null;
     state.phase = 'bidding';
+    state.bidDeadline = now + state.bidSeconds * 1000;
+    state.autoBids = [];
     state.turn = (state.dealer + 1) % n;
   }
+
+  // Everyone bids at once; this is who still has to.
+  const missingBids = (state) => state.players.filter((p) => state.bids[p.id] === null).map((p) => p.id);
 
   function sortHand(hand) {
     const order = { cannon: 0, mutiny: 1, fog: 6 };
     const key = (c) => (c.kind === 'num' ? 2 + SUITS.indexOf(c.suit) : order[c.kind]);
     return hand.sort((a, b) => key(a) - key(b) || (b.rank || 0) - (a.rank || 0));
-  }
-
-  // The last bidder may not make the total bids equal the number of tricks ("someone must miss").
-  function forbiddenBid(state) {
-    const placed = Object.values(state.bids).filter((b) => b !== null);
-    if (placed.length !== state.players.length - 1) return null;
-    const f = state.round - placed.reduce((a, b) => a + b, 0);
-    return f >= 0 && f <= state.round ? f : null;
   }
 
   function ledSuit(trick) {
@@ -154,21 +155,40 @@
         if (state.phase !== 'lobby' && state.phase !== 'gameOver') return 'Game already running.';
         return startGame(state, rng);
 
-      case 'bid': {
-        if (state.phase !== 'bidding') return 'Not bidding now.';
-        if (currentId(state) !== pid) return 'Not your turn to bid.';
+      case 'setTimer': {
+        if (state.phase !== 'lobby' && state.phase !== 'gameOver') return 'Change the timer between games.';
         const v = Number(action.value);
-        if (!Number.isInteger(v) || v < 0 || v > state.round) return 'Invalid bid.';
-        if (v === forbiddenBid(state)) return `You can't bid ${v}: total bids can't equal the number of tricks.`;
-        state.bids[pid] = v;
-        if (Object.values(state.bids).every((b) => b !== null)) {
-          state.phase = 'playing';
-          state.turn = (state.dealer + 1) % n;
-        } else {
-          state.turn = (state.turn + 1) % n;
-        }
+        if (!BID_TIMES.includes(v)) return 'Invalid timer.';
+        state.bidSeconds = v;
         return null;
       }
+
+      case 'bid': {
+        if (state.phase !== 'bidding') return 'Bidding is closed.';
+        if (!(pid in state.bids)) return 'You are not at this table.';
+        if (state.bids[pid] !== null) return 'You already bid.';
+        const v = Number(action.value);
+        if (!Number.isInteger(v) || v < 0 || v > state.round) return 'Invalid bid.';
+        state.bids[pid] = v;
+        if (missingBids(state).length === 0) state.phase = 'reveal';
+        return null;
+      }
+
+      case 'bidTimeout': {
+        if (state.phase !== 'bidding') return 'Bidding is closed.';
+        for (const id of missingBids(state)) {
+          state.bids[id] = botBid(state, id).value;
+          state.autoBids.push(id);
+        }
+        state.phase = 'reveal';
+        return null;
+      }
+
+      case 'startPlay':
+        if (state.phase !== 'reveal') return 'Bids are not revealed yet.';
+        state.phase = 'playing';
+        state.turn = (state.dealer + 1) % n;
+        return null;
 
       case 'play': {
         if (state.phase !== 'playing') return 'Not playing now.';
@@ -219,14 +239,15 @@
     }
   }
 
-  // The player whose action the game is waiting on (null when it waits on nobody in particular).
+  // The player whose card the game is waiting on (bidding is simultaneous, so null then).
   function waitingOn(state) {
-    return state.phase === 'bidding' || state.phase === 'playing' ? currentId(state) : null;
+    return state.phase === 'playing' ? currentId(state) : null;
   }
 
   // What a given player is allowed to see.
-  function viewFor(state, pid) {
+  function viewFor(state, pid, now = Date.now()) {
     const myTurn = waitingOn(state) === pid;
+    const hideBids = state.phase === 'bidding';
     return {
       phase: state.phase, round: state.round, maxRounds: state.maxRounds, me: pid,
       dealerId: (state.players[state.dealer] || {}).id || null,
@@ -234,12 +255,14 @@
       players: state.players.map((p) => ({
         id: p.id, name: p.name, bot: p.bot, connected: p.connected,
         handCount: (state.hands[p.id] || []).length,
-        bid: state.bids[p.id] ?? null, won: state.tricksWon[p.id] ?? 0, score: state.scores[p.id] ?? 0,
+        bid: hideBids && p.id !== pid ? null : state.bids[p.id] ?? null,
+        hasBid: state.bids[p.id] != null, autoBid: state.autoBids.includes(p.id), won: state.tricksWon[p.id] ?? 0, score: state.scores[p.id] ?? 0,
       })),
       trumpCard: state.trumpCard, trump: state.trump,
       myHand: state.hands[pid] || [],
       legalIds: myTurn && state.phase === 'playing' ? legalCards(state, pid).map((c) => c.id) : [],
-      forbiddenBid: myTurn && state.phase === 'bidding' ? forbiddenBid(state) : null,
+      bidSeconds: state.bidSeconds,
+      bidMsLeft: state.phase === 'bidding' ? Math.max(0, state.bidDeadline - now) : 0,
       trick: state.trick, trickWinner: state.trickWinner, lastTrick: state.lastTrick,
       history: state.history,
     };
@@ -262,8 +285,7 @@
       else if (c.kind === 'num' && c.suit === state.trump) est += c.rank >= 9 ? 0.8 : 0.3;
       else if (c.kind === 'num' && c.rank >= 12) est += 0.5;
     }
-    let bid = Math.max(0, Math.min(state.round, Math.round(est)));
-    if (bid === forbiddenBid(state)) bid = bid > 0 ? bid - 1 : bid + 1;
+    const bid = Math.max(0, Math.min(state.round, Math.round(est)));
     return { type: 'bid', value: bid };
   }
 
@@ -290,9 +312,9 @@
   }
 
   const BT = {
-    SUITS, SUIT_INFO, SPECIAL_INFO, MIN_PLAYERS, MAX_PLAYERS,
+    SUITS, SUIT_INFO, SPECIAL_INFO, MIN_PLAYERS, MAX_PLAYERS, BID_TIMES, REVEAL_MS, missingBids,
     makeDeck, shuffle, maxRoundsFor, newGame, addPlayer, removePlayer, applyAction,
-    legalCards, trickWinnerIndex, forbiddenBid, scoreFor, waitingOn, viewFor, botAction,
+    legalCards, trickWinnerIndex, scoreFor, waitingOn, viewFor, botAction,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = BT;
   else root.BT = BT;

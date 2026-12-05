@@ -24,14 +24,23 @@ for (let n = 2; n <= 8; n++) for (let g = 0; g < 50; g++) {
     let err;
     if (s.phase === 'trickEnd') err = BT.applyAction(s, null, { type: 'collect' }, rng);
     else if (s.phase === 'roundEnd') err = BT.applyAction(s, null, { type: 'next' }, rng);
+    else if (s.phase === 'reveal') err = BT.applyAction(s, null, { type: 'startPlay' }, rng);
+    else if (s.phase === 'bidding') {
+      const missing = BT.missingBids(s);
+      // other players never see a bid before everyone has bid
+      if (missing.length) assert(BT.viewFor(s, missing[0]).players.every((p) => p.id === missing[0] || p.bid === null));
+      if (g % 5 === 0 && missing.length < n) err = BT.applyAction(s, null, { type: 'bidTimeout' }, rng);
+      else err = BT.applyAction(s, missing[0], BT.botAction(s, missing[0]), rng);
+      if (!err && s.phase === 'bidding') assert.notStrictEqual(BT.applyAction(s, missing[0], { type: 'bid', value: 0 }), null, 'no double bid');
+    }
     else { const pid = BT.waitingOn(s); err = BT.applyAction(s, pid, BT.botAction(s, pid), rng); }
     assert.strictEqual(err, null, err);
-    if (s.phase === 'playing' && s.trick.length === 0) {
-      const sum = Object.values(s.bids).reduce((a, b) => a + b, 0);
-      assert.notStrictEqual(sum, s.round, 'hook rule');
-    }
   }
   assert.strictEqual(s.history.length, BT.maxRoundsFor(n));
   for (const h of s.history) assert.strictEqual(Object.values(h.rows).reduce((a, r) => a + r.won, 0), h.round);
 }
+// timer settings
+const t = BT.newGame();
+assert.strictEqual(BT.applyAction(t, 'x', { type: 'setTimer', value: 45 }), null);
+assert.notStrictEqual(BT.applyAction(t, 'x', { type: 'setTimer', value: 7 }), null);
 console.log('all rules tests passed');

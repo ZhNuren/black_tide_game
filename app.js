@@ -22,7 +22,8 @@
     status: 'home',      // 'home' | 'connecting' | 'table' | 'error'
     error: '',
     // host only
-    game: null, conns: new Map(), timer: null,
+    game: null, conns: new Map(), timers: [],
+    deadline: 0,         // local time when bidding closes
     // guest only
     hostConn: null,
   };
@@ -98,12 +99,14 @@
     hostSync();
   }
 
-  const HOST_ONLY = new Set(['start', 'next', 'addBot', 'kick', 'restart']);
+  const HOST_ONLY = new Set(['start', 'next', 'addBot', 'kick', 'restart', 'setTimer']);
+  const INTERNAL = new Set(['collect', 'bidTimeout', 'startPlay']);
   function hostAct(pid, action, conn) {
     const g = S.game;
     if (!action) return;
     let err = null;
-    if (HOST_ONLY.has(action.type) && pid !== token) err = 'Only the host can do that.';
+    if (INTERNAL.has(action.type)) err = 'Not allowed.';
+    else if (HOST_ONLY.has(action.type) && pid !== token) err = 'Only the host can do that.';
     else if (action.type === 'addBot') {
       const n = g.players.filter((p) => p.bot).length + 1;
       const names = ['Barnacle Bot', 'Rusty Hook', 'Salty Sim', 'Captain Cog', 'Bilge Byte', 'Deckhand 9000', 'Mate-o-matic'];
@@ -124,22 +127,28 @@
   function hostSync() {
     const g = S.game;
     for (const [pid, conn] of S.conns) if (conn.open) conn.send({ type: 'state', view: BT.viewFor(g, pid), code: S.roomCode });
-    S.view = BT.viewFor(g, token);
-    render();
+    setView(BT.viewFor(g, token));
     hostSchedule();
   }
 
   function hostSchedule() {
-    clearTimeout(S.timer);
+    S.timers.forEach(clearTimeout);
+    S.timers = [];
     const g = S.game;
-    if (g.phase === 'trickEnd') {
-      S.timer = setTimeout(() => { BT.applyAction(g, null, { type: 'collect' }); hostSync(); }, 1900);
-      return;
-    }
-    const pid = BT.waitingOn(g);
-    const p = pid && g.players.find((x) => x.id === pid);
-    if (p && p.bot) {
-      S.timer = setTimeout(() => { BT.applyAction(g, pid, BT.botAction(g, pid)); hostSync(); }, 850);
+    const later = (ms, fn) => S.timers.push(setTimeout(() => { fn(); hostSync(); }, ms));
+    if (g.phase === 'bidding') {
+      // bots think for a moment, then everyone left over gets an automatic bid when time is up
+      g.players.filter((p) => p.bot && g.bids[p.id] === null).forEach((p, i) =>
+        later(1200 + i * 500 + Math.random() * 1500, () => BT.applyAction(g, p.id, BT.botAction(g, p.id))));
+      later(Math.max(0, g.bidDeadline - Date.now()), () => BT.applyAction(g, null, { type: 'bidTimeout' }));
+    } else if (g.phase === 'reveal') {
+      later(BT.REVEAL_MS, () => BT.applyAction(g, null, { type: 'startPlay' }));
+    } else if (g.phase === 'trickEnd') {
+      later(1900, () => BT.applyAction(g, null, { type: 'collect' }));
+    } else {
+      const pid = BT.waitingOn(g);
+      const p = pid && g.players.find((x) => x.id === pid);
+      if (p && p.bot) later(850, () => BT.applyAction(g, pid, BT.botAction(g, pid)));
     }
   }
 
@@ -154,7 +163,7 @@
       S.hostConn = conn;
       conn.on('open', () => { opened = true; conn.send({ type: 'join', name, token }); });
       conn.on('data', (msg) => {
-        if (msg.type === 'state') { S.view = msg.view; S.status = 'table'; render(); }
+        if (msg.type === 'state') { S.status = 'table'; setView(msg.view); }
         else if (msg.type === 'error') toast(msg.msg);
         else if (msg.type === 'reject') fail(msg.msg);
       });
@@ -171,6 +180,25 @@
     if (S.role === 'host') hostAct(token, action, null);
     else if (S.hostConn && S.hostConn.open) S.hostConn.send({ type: 'action', action });
   }
+
+  function setView(v) {
+    const wasBidding = S.view && S.view.phase === 'bidding' && S.view.round === v.round;
+    // keep the countdown steady instead of jumping on every update
+    if (v.phase === 'bidding' && !(wasBidding && Math.abs(S.deadline - (Date.now() + v.bidMsLeft)) < 1500)) S.deadline = Date.now() + v.bidMsLeft;
+    S.view = v;
+    render();
+  }
+
+  function tickCountdown() {
+    const el = document.getElementById('countdown');
+    if (!el || !S.view || S.view.phase !== 'bidding') return;
+    const left = Math.max(0, S.deadline - Date.now());
+    const secs = Math.ceil(left / 1000);
+    el.querySelector('.secs').textContent = secs + 's';
+    el.querySelector('.bar i').style.width = (100 * left / (S.view.bidSeconds * 1000)) + '%';
+    el.classList.toggle('urgent', secs <= 5);
+  }
+  setInterval(tickCountdown, 200);
 
   function fail(msg) { S.status = 'error'; S.error = msg; render(); }
 
@@ -232,12 +260,14 @@
       <ul class="crew">${v.players.map((p, i) => `<li>
         <span>${p.bot ? '🤖' : '🧑‍✈️'} ${esc(p.name)}${p.id === v.me ? ' <em>(you)</em>' : ''}${i === 0 ? ' <em>· host</em>' : ''}</span>
         ${isHost && p.id !== v.me ? `<button class="ghost small" data-kick="${p.id}">Remove</button>` : ''}</li>`).join('')}</ul>
-      ${isHost ? `<div class="row">
+      ${isHost ? `<label class="row timer-pick">Bidding timer
+          <select id="bid-timer">${BT.BID_TIMES.map((t) => `<option value="${t}" ${t === v.bidSeconds ? 'selected' : ''}>${t} seconds</option>`).join('')}</select></label>
+        <div class="row">
           <button data-act="addBot" ${v.players.length >= BT.MAX_PLAYERS ? 'disabled' : ''}>+ Add bot</button>
           <button class="primary" data-act="start" ${v.players.length < 2 ? 'disabled' : ''}>Set sail (start)</button>
         </div>
         <p class="muted">${v.players.length < 2 ? 'Need at least 2 players. Add a bot to try it solo.' : `${BT.maxRoundsFor(v.players.length)} rounds with this many players.`} Keep this tab open: your browser runs the game.</p>`
-      : `<p class="muted">Waiting for the host to start…</p>`}
+      : `<p class="muted">Bidding timer: ${v.bidSeconds}s. Waiting for the host to start…</p>`}
     </section>`;
   }
 
@@ -246,7 +276,9 @@
     const myTurn = v.turnId === v.me;
     const turnName = v.turnId ? nameOf(v, v.turnId) : '';
     let status = '';
-    if (v.phase === 'bidding') status = myTurn ? 'Your bid: how many tricks will you win?' : `${esc(turnName)} is bidding…`;
+    const waitingBids = v.players.filter((p) => !p.hasBid).length;
+    if (v.phase === 'bidding') status = me && !me.hasBid ? 'Look at your cards: how many tricks will you win?' : `You bid <b>${me ? me.bid : ''}</b>. Waiting for ${waitingBids} more…`;
+    else if (v.phase === 'reveal') status = 'Bids revealed!';
     else if (v.phase === 'playing') status = myTurn ? 'Your turn: play a card.' : `${esc(turnName)} is playing…`;
     else if (v.phase === 'trickEnd') status = `${esc(nameOf(v, v.trickWinner))} wins the trick!`;
     else if (v.phase === 'roundEnd') status = `Round ${v.round} over.`;
@@ -258,7 +290,7 @@
       <table><thead><tr><th>Crew</th><th>Bid</th><th>Won</th><th>Score</th></tr></thead><tbody>
       ${v.players.map((p) => `<tr class="${p.id === v.turnId ? 'turn' : ''} ${p.id === v.me ? 'me' : ''}">
         <td>${p.id === v.dealerId ? '<span title="Dealer">🃏</span> ' : ''}${p.bot ? '🤖 ' : ''}${esc(p.name)}${p.connected ? '' : ' <span class="off" title="Disconnected">⚠</span>'}</td>
-        <td>${p.bid ?? '–'}</td><td>${p.won}</td><td><b>${p.score}</b></td></tr>`).join('')}
+        <td>${v.phase === 'bidding' ? (p.id === v.me && p.hasBid ? p.bid : p.hasBid ? '<span class="ok" title="Bid placed">✓</span>' : '<span class="muted">…</span>') : (p.bid ?? '–')}${p.autoBid ? ' <span class="muted" title="Picked automatically when time ran out">⏱</span>' : ''}</td><td>${p.won}</td><td><b>${p.score}</b></td></tr>`).join('')}
       </tbody></table></div>`;
 
     const trickPlays = v.phase === 'trickEnd' || v.trick.length ? v.trick : [];
@@ -266,12 +298,15 @@
       ${trickPlays.length ? trickPlays.map((pl) => `<div class="play">
           ${cardHTML(pl.card, { win: v.phase === 'trickEnd' && pl.pid === v.trickWinner })}
           <div class="who">${esc(nameOf(v, pl.pid))}</div></div>`).join('')
-        : `<div class="empty">${v.phase === 'bidding' ? 'Bidding…' : v.phase === 'playing' ? (myTurn ? 'Lead any card' : 'Waiting for the lead…') : ''}</div>`}
+        : `<div class="empty">${v.phase === 'playing' ? (myTurn ? 'Lead any card' : 'Waiting for the lead…') : ''}</div>`}
     </div>`;
+    const reveal = `<div class="reveal">${v.players.map((p, i) => `<div class="reveal-bid" style="animation-delay:${i * 120}ms">
+        <div class="num">${p.bid}</div><div class="who">${esc(p.name)}${p.autoBid ? ' ⏱' : ''}</div></div>`).join('')}</div>`;
 
     let action = '';
-    if (v.phase === 'bidding' && myTurn) {
-      action = `<div class="bids">${Array.from({ length: v.round + 1 }, (_, i) => `<button class="bid" data-bid="${i}" ${i === v.forbiddenBid ? `disabled title="Total bids can't equal ${v.round}"` : ''}>${i}</button>`).join('')}</div>`;
+    if (v.phase === 'bidding') {
+      action = `<div id="countdown" class="countdown"><div class="bar"><i></i></div><span class="secs"></span></div>
+        ${me && !me.hasBid ? `<div class="bids">${Array.from({ length: v.round + 1 }, (_, i) => `<button class="bid" data-bid="${i}">${i}</button>`).join('')}</div>` : ''}`;
     } else if (v.phase === 'roundEnd' || v.phase === 'gameOver') {
       action = renderRoundSummary(v);
     }
@@ -289,13 +324,14 @@
       </div>
       <div class="layout">
         <div class="center">
-          <div class="status ${myTurn ? 'mine' : ''}">${status}</div>
-          ${trick}
+          <div class="status ${myTurn || (v.phase === 'bidding' && me && !me.hasBid) ? 'mine' : ''}">${status}</div>
+          ${v.phase === 'bidding' ? `${action}<div class="hand-wrap bidding">${hand}</div>`
+          : `${v.phase === 'reveal' ? reveal : trick}
           ${action}
+          <div class="hand-wrap ${myTurn && v.phase === 'playing' ? 'active' : ''}">${hand}</div>`}
         </div>
         ${scoreboard}
       </div>
-      <div class="hand-wrap ${myTurn && v.phase === 'playing' ? 'active' : ''}">${hand}</div>
     </section>`;
   }
 
@@ -337,6 +373,7 @@
     else if (S.status === 'connecting') $app.innerHTML = `<div class="panel center-msg"><div class="spinner"></div>Raising the sails… connecting</div>`;
     else if (S.status === 'error') $app.innerHTML = `<div class="panel center-msg"><p>${esc(S.error)}</p><a class="btn primary" href="${location.pathname}">Back to start</a></div>`;
     else if (S.view) $app.innerHTML = S.view.phase === 'lobby' ? renderLobby(S.view) : renderTable(S.view);
+    tickCountdown();
   }
 
   // ---------- events ----------
@@ -368,6 +405,7 @@
     if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.card) { e.preventDefault(); e.target.click(); }
   });
   $app.addEventListener('submit', (e) => e.preventDefault());
+  $app.addEventListener('change', (e) => { if (e.target.id === 'bid-timer') act({ type: 'setTimer', value: Number(e.target.value) }); });
 
   document.getElementById('rules-btn').addEventListener('click', () => document.getElementById('rules').showModal());
   window.addEventListener('beforeunload', (e) => {
