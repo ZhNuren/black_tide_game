@@ -36,7 +36,7 @@
   const BID_TIMES = [15, 20, 30, 45, 60, 90];
   const DEFAULT_BID_SECONDS = 30;
   const REVEAL_MS = 2500;
-  const MAX_SPECIAL_COPIES = 4;
+  const MAX_SPECIAL_COPIES = 7;
   // The host can change how many of each special card are in the deck (0 = off).
   const defaultDeckConfig = () => Object.fromEntries(Object.entries(SPECIAL_INFO).map(([k, s]) => [k, s.count]));
   const deckSize = (config = defaultDeckConfig()) => SUITS.length * MAX_RANK + Object.values(config).reduce((a, b) => a + b, 0);
