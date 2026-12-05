@@ -44,3 +44,14 @@ const t = BT.newGame();
 assert.strictEqual(BT.applyAction(t, 'x', { type: 'setTimer', value: 45 }), null);
 assert.notStrictEqual(BT.applyAction(t, 'x', { type: 'setTimer', value: 7 }), null);
 console.log('all rules tests passed');
+
+// host can end a running game: everyone back to the lobby, disconnected players dropped
+const a = BT.newGame();
+['h', 'g', 'b'].forEach((id) => BT.addPlayer(a, { id, name: id }));
+BT.applyAction(a, 'x', { type: 'setTimer', value: 60 });
+BT.applyAction(a, 'h', { type: 'start' });
+a.players[1].connected = false;
+assert.strictEqual(BT.applyAction(a, 'h', { type: 'abort' }), null);
+assert.strictEqual(a.phase, 'lobby'); assert.strictEqual(a.players.length, 2); assert.strictEqual(a.bidSeconds, 60);
+assert.notStrictEqual(BT.applyAction(a, 'h', { type: 'abort' }), null);
+console.log('abort test passed');

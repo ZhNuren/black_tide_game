@@ -89,6 +89,8 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.2rem; }
 /* table */
 .table { display: grid; gap: 1rem; }
 .info { display: flex; flex-wrap: wrap; gap: .5rem; }
+.end-game { margin-left: auto; color: var(--red); border-color: #e2574c55; }
+.close-room { justify-self: start; color: var(--muted); }
 .pill { background: #ffffff0d; border: 1px solid #ffffff14; border-radius: 999px; padding: .35rem .9rem; display: flex; align-items: center; gap: .5rem; }
 .trumpbox .card { margin: -6px 0; }
 .layout { display: grid; grid-template-columns: 1fr 300px; gap: 1rem; align-items: start; }

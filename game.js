@@ -229,6 +229,16 @@
         return null;
       }
 
+      case 'abort': {
+        if (state.phase === 'lobby') return 'No game is running.';
+        // back to the lobby with the same crew; anyone who left is dropped
+        const fresh = newGame();
+        fresh.bidSeconds = state.bidSeconds;
+        fresh.players = state.players.filter((p) => p.connected);
+        Object.assign(state, fresh);
+        return null;
+      }
+
       case 'next':
         if (state.phase !== 'roundEnd') return 'Round is not over.';
         startRound(state, rng);

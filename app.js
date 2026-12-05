@@ -99,7 +99,7 @@
     hostSync();
   }
 
-  const HOST_ONLY = new Set(['start', 'next', 'addBot', 'kick', 'restart', 'setTimer']);
+  const HOST_ONLY = new Set(['start', 'next', 'addBot', 'kick', 'restart', 'setTimer', 'abort']);
   const INTERNAL = new Set(['collect', 'bidTimeout', 'startPlay']);
   function hostAct(pid, action, conn) {
     const g = S.game;
@@ -163,7 +163,10 @@
       S.hostConn = conn;
       conn.on('open', () => { opened = true; conn.send({ type: 'join', name, token }); });
       conn.on('data', (msg) => {
-        if (msg.type === 'state') { S.status = 'table'; setView(msg.view); }
+        if (msg.type === 'state') {
+          if (S.view && S.view.phase !== 'lobby' && msg.view.phase === 'lobby') toast('The host ended the game.');
+          S.status = 'table'; setView(msg.view);
+        }
         else if (msg.type === 'error') toast(msg.msg);
         else if (msg.type === 'reject') fail(msg.msg);
       });
@@ -174,6 +177,17 @@
       if (e.type === 'peer-unavailable') fail(`Room ${code} doesn't exist (or the host closed it).`);
       else if (S.status !== 'table') fail('Connection problem: ' + (e.message || e.type));
     });
+  }
+
+  function hostCloseRoom() {
+    S.timers.forEach(clearTimeout);
+    for (const c of S.conns.values()) { try { c.send({ type: 'reject', msg: 'The host closed the room.' }); } catch {} }
+    setTimeout(() => {
+      if (S.peer) S.peer.destroy();
+      Object.assign(S, { role: null, roomCode: null, peer: null, view: null, game: null, conns: new Map(), status: 'home' });
+      history.replaceState(null, '', location.pathname);
+      render();
+    }, 300);
   }
 
   function act(action) {
@@ -266,6 +280,7 @@
           <button data-act="addBot" ${v.players.length >= BT.MAX_PLAYERS ? 'disabled' : ''}>+ Add bot</button>
           <button class="primary" data-act="start" ${v.players.length < 2 ? 'disabled' : ''}>Set sail (start)</button>
         </div>
+        <button class="ghost small close-room" data-act="closeRoom">Close room &amp; back to menu</button>
         <p class="muted">${v.players.length < 2 ? 'Need at least 2 players. Add a bot to try it solo.' : `${BT.maxRoundsFor(v.players.length)} rounds with this many players.`} Keep this tab open: your browser runs the game.</p>`
       : `<p class="muted">Bidding timer: ${v.bidSeconds}s. Waiting for the host to start…</p>`}
     </section>`;
@@ -318,6 +333,7 @@
 
     return `<section class="table">
       <div class="info">
+        ${S.role === 'host' ? '<button class="ghost small end-game" data-act="abort">⏹ End game</button>' : ''}
         <div class="pill">Round <b>${v.round}</b> / ${v.maxRounds}</div>
         <div class="pill trumpbox">Trump: <b>${trumpText}</b>${v.trumpCard ? cardHTML(v.trumpCard, { small: true }) : ''}</div>
         ${me && me.bid !== null ? `<div class="pill">You: <b>${me.won}</b> of <b>${me.bid}</b></div>` : ''}
@@ -396,6 +412,10 @@
     } else if (t.dataset.act === 'copy') {
       const inp = document.getElementById('share');
       (navigator.clipboard ? navigator.clipboard.writeText(inp.value) : Promise.reject()).then(() => toast('Link copied!'), () => { inp.select(); document.execCommand('copy'); toast('Link copied!'); });
+    } else if (t.dataset.act === 'abort') {
+      if (S.view.phase === 'gameOver' || confirm('End this game for everyone and go back to the lobby?')) act({ type: 'abort' });
+    } else if (t.dataset.act === 'closeRoom') {
+      if (S.view.players.length < 2 || confirm('Close the room? Everyone will be disconnected.')) hostCloseRoom();
     } else if (t.dataset.act) act({ type: t.dataset.act });
     else if (t.dataset.bid) act({ type: 'bid', value: Number(t.dataset.bid) });
     else if (t.dataset.card) act({ type: 'play', cardId: t.dataset.card });
