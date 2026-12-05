@@ -15,8 +15,8 @@
   const MAX_RANK = 14;
   const SPECIAL_INFO = {
     cannon: { name: 'Cannon', icon: '💣', count: 2, text: 'Beats every number card. If two are played, the first one wins.' },
-    boarding: { name: 'Boarding Party', icon: '🪝', count: 2, text: 'Wins the trick if a Cannon is in it (before or after). Otherwise it acts as Fog.' },
-    trident: { name: 'Trident', icon: '🔱', count: 2, text: 'Beats every number card except trump. Loses to trump, Cannons and Boarding Party. If two are played, the first wins.' },
+    boarding: { name: 'Boarding Party', icon: '🪝', count: 2, text: 'Beats Cannons, trump, and all number cards, but loses to Trident. If two are played, the first wins.' },
+    trident: { name: 'Trident', icon: '🔱', count: 2, text: 'Beats Boarding Parties and every number card except trump. Loses to trump and Cannons. If two are played, the first wins.' },
     fog: { name: 'Fog', icon: '🌫️', count: 3, text: 'Always loses. A safe way to get rid of a card.' },
     mutiny: { name: 'Mutiny', icon: '🏴', count: 1, text: 'Cannons, Boarding Parties and Tridents do nothing, and the LOWEST number card wins, whatever its suit. With no number cards, Mutiny wins.' },
     lighthouse: { name: 'Lighthouse', icon: '🗼', count: 2, text: 'Pick the trump suit for the rest of the round, starting with this trick. Can’t win the trick itself.' },
@@ -176,16 +176,26 @@
     if (calm >= 0) return nums.length ? highest(ofLed()) : 0;
 
     if (first('mutiny') >= 0) return nums.length ? best(nums, (b, a) => b.c.rank < a.c.rank) : first('mutiny');
+
     const cannon = first('cannon');
-    if (cannon >= 0) {
-      const boarding = first('boarding'); // any firing Cannon in the trick: the first Boarding Party takes it
-      return boarding >= 0 ? boarding : cannon;
-    }
+    const boarding = first('boarding');
+    const trident = first('trident');
+
+    // Boarding Party beats everything (Cannons, Trump, Numbers) unless a Trident is in the trick
+    if (boarding >= 0 && trident < 0) return boarding;
+
+    // Cannon beats Trident, Trump, and Numbers
+    if (cannon >= 0) return cannon;
+
+    // Trump beats Trident and non-trump numbers
     const trumps = nums.filter((x) => x.c.suit === trump);
     if (trumps.length) return highest(trumps);
-    if (first('trident') >= 0) return first('trident'); // above every non-trump number
+
+    // Trident beats Boarding Party (handled above) and non-trump numbers
+    if (trident >= 0) return trident;
+
     if (nums.length) return highest(ofLed());
-    return 0; // only Fog-like cards (Fog, Lighthouse, Riptide, Boarding Party without a Cannon): the first card played takes it
+    return 0; // only Fog-like cards (Fog, Lighthouse, Riptide): the first card played takes it
   }
 
   // Bid 1+: exact = +20 per trick, otherwise -10 per trick off.
@@ -381,7 +391,7 @@
   function strength(card, trump) {
     switch (card.kind) {
       case 'fog': case 'lighthouse': case 'riptide': case 'whirlpool': return 0;
-      case 'boarding': return 12;
+      case 'boarding': return 50; // above cannon (45), since it beats cannon and trump
       case 'trident': return 19;
       case 'ghost': return 8;
       case 'calm': return 10;
@@ -396,7 +406,7 @@
     let est = 0;
     for (const c of hand) {
       if (c.kind === 'cannon') est += 0.8;
-      else if (c.kind === 'boarding') est += 0.3;
+      else if (c.kind === 'boarding') est += 0.85;
       else if (c.kind === 'trident') est += 0.5;
       else if (c.kind === 'mutiny') est += 0.4;
       else if (c.kind === 'ghost') est += 0.3;
