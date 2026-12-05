@@ -408,7 +408,7 @@
     }
     return `<div class="summary panel">
       <h3>Round ${last.round} results</h3>
-      <table><thead><tr><th></th><th>Bid</th><th>Won</th><th title="Captured 14s (only with an exact bid)">14s bonus</th><th>Points</th></tr></thead><tbody>
+      <table><thead><tr><th></th><th>Bid</th><th>Won</th><th title="Captured 14s and Cannons (only with an exact bid)">Bonus</th><th>Points</th></tr></thead><tbody>
       ${v.players.map((p) => { const r = last.rows[p.id]; return `<tr><td>${esc(p.name)}</td><td>${r.bid}</td><td>${r.won}</td><td>${r.bonus ? '+' + r.bonus : '–'}</td>
         <td class="${r.pts >= 0 ? 'pos' : 'neg'}">${r.pts > 0 ? '+' : ''}${r.pts}</td></tr>`; }).join('')}
       </tbody></table>

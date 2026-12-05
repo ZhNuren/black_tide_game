@@ -24,6 +24,7 @@
   };
   // Whirlpool vs Calm Seas: whichever is played first counts and cancels the other.
   const CAPTURE_BONUS = { anchor: 20, coin: 10, gem: 10, parrot: 10 }; // for capturing a 14, only if your bid is exact
+  const CANNON_BONUS = 20; // for each Cannon in a trick you win, only if your bid is exact
 
   const MIN_PLAYERS = 2;
   const MAX_PLAYERS = 8;
@@ -183,8 +184,9 @@
     return bid === won ? 20 * won : -10 * Math.abs(bid - won);
   }
 
-  // Capture bonus for real 14s in a trick (Ghost copies don't count).
-  const trickBonus = (plays) => plays.reduce((a, p) => a + (p.card.kind === 'num' && p.card.rank === MAX_RANK ? CAPTURE_BONUS[p.card.suit] : 0), 0);
+  // Capture bonus for real 14s and Cannons in a trick (Ghost copies don't count).
+  const cardBonus = (card) => (card.kind === 'num' && card.rank === MAX_RANK ? CAPTURE_BONUS[card.suit] : card.kind === 'cannon' ? CANNON_BONUS : 0);
+  const trickBonus = (plays) => plays.reduce((a, p) => a + cardBonus(p.card), 0);
 
   // Applies a player action. Returns an error string, or null on success.
   function applyAction(state, pid, action, rng) {
@@ -409,7 +411,7 @@
   }
 
   const BT = {
-    SUITS, SUIT_INFO, SPECIAL_INFO, CAPTURE_BONUS, BASE_TRUMP, MAX_RANK, MIN_PLAYERS, MAX_PLAYERS, BID_TIMES, REVEAL_MS, MAX_SPECIAL_COPIES,
+    SUITS, SUIT_INFO, SPECIAL_INFO, CAPTURE_BONUS, CANNON_BONUS, BASE_TRUMP, MAX_RANK, MIN_PLAYERS, MAX_PLAYERS, BID_TIMES, REVEAL_MS, MAX_SPECIAL_COPIES,
     defaultDeckConfig, deckSize, makeDeck, shuffle, maxRoundsFor, newGame, addPlayer, removePlayer, applyAction, missingBids,
     legalCards, makePlay, trickWinnerIndex, scoreFor, waitingOn, viewFor, botAction,
   };

@@ -84,6 +84,15 @@ const collect = (s) => assert.strictEqual(BT.applyAction(s, null, { type: 'colle
   assert.deepStrictEqual(r.a, { bid: 1, won: 1, bonus: 20, pts: 40 });
   assert.deepStrictEqual(r.b, { bid: 0, won: 0, bonus: 0, pts: 20 });
 }
+{ // cannon capture: +20 each for the trick winner (exact bid only); ghost copies don't count
+  const s = rigged({ a: ['cannon-1', 'coin-2'], b: ['cannon-2', 'coin-3'], c: ['ghost-1', 'coin-4'] }, { a: 1, b: 0, c: 1 });
+  play(s, 'a', 'cannon-1'); play(s, 'b', 'cannon-2'); play(s, 'c', 'ghost-1');
+  assert.strictEqual(s.trickWinner, 'a'); collect(s);
+  assert.strictEqual(s.bonus.a, 40, 'two real cannons captured');
+  play(s, 'a', 'coin-2'); play(s, 'b', 'coin-3'); play(s, 'c', 'coin-4'); collect(s);
+  assert.deepStrictEqual(s.history[0].rows.a, { bid: 1, won: 1, bonus: 40, pts: 60 });
+  assert.strictEqual(s.history[0].rows.c.bonus, 0);
+}
 { // lighthouse needs a suit and changes trump for the rest of the round
   const s = rigged({ a: ['lighthouse-1', 'gem-2'], b: ['coin-9', 'anchor-14'] }, { a: 1, b: 1 });
   assert.notStrictEqual(BT.applyAction(s, 'a', { type: 'play', cardId: 'lighthouse-1' }), null);
