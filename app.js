@@ -293,8 +293,11 @@
     let status = '';
     const waitingBids = v.players.filter((p) => !p.hasBid).length;
     if (v.phase === 'bidding') status = me && !me.hasBid ? 'Look at your cards: how many tricks will you win?' : `You bid <b>${me ? me.bid : ''}</b>. Waiting for ${waitingBids} more…`;
-    else if (v.phase === 'reveal') status = 'Bids revealed!';
-    else if (v.phase === 'playing') status = myTurn ? 'Your turn: play a card.' : `${esc(turnName)} is playing…`;
+    const leaderName = v.leaderId === v.me ? 'You' : esc(nameOf(v, v.leaderId));
+    if (v.phase === 'reveal') status = `Bids revealed! <b>${leaderName}</b> ${v.leaderId === v.me ? 'lead' : 'leads'} the first trick.`;
+    else if (v.phase === 'playing') status = myTurn
+      ? (v.trick.length ? '⭐ Your turn: play a card.' : '⭐ Your turn: lead the trick with any card.')
+      : (v.trick.length ? `Waiting for <b>${esc(turnName)}</b> to play…` : `<b>${esc(turnName)}</b> leads this trick…`);
     else if (v.phase === 'trickEnd') status = `${esc(nameOf(v, v.trickWinner))} wins the trick!`;
     else if (v.phase === 'roundEnd') status = `Round ${v.round} over.`;
     else if (v.phase === 'gameOver') status = 'Game over!';
@@ -304,7 +307,9 @@
     const scoreboard = `<div class="scoreboard panel">
       <table><thead><tr><th>Crew</th><th>Bid</th><th>Won</th><th>Score</th></tr></thead><tbody>
       ${v.players.map((p) => `<tr class="${p.id === v.turnId ? 'turn' : ''} ${p.id === v.me ? 'me' : ''}">
-        <td>${p.id === v.dealerId ? '<span title="Dealer">🃏</span> ' : ''}${p.bot ? '🤖 ' : ''}${esc(p.name)}${p.connected ? '' : ' <span class="off" title="Disconnected">⚠</span>'}</td>
+        <td>${p.id === v.turnId ? '<span class="arrow">▶</span>' : ''}${p.bot ? '🤖 ' : ''}${esc(p.name)}${p.connected ? '' : ' <span class="off" title="Disconnected">⚠</span>'}
+          ${(v.phase === 'bidding' || v.phase === 'reveal') && p.id === v.leaderId ? '<span class="tag lead">leads first</span>' : ''}
+          ${v.phase === 'playing' && p.id === v.leaderId && v.trick.length ? '<span class="tag">led</span>' : ''}</td>
         <td>${v.phase === 'bidding' ? (p.id === v.me && p.hasBid ? p.bid : p.hasBid ? '<span class="ok" title="Bid placed">✓</span>' : '<span class="muted">…</span>') : (p.bid ?? '–')}${p.autoBid ? ' <span class="muted" title="Picked automatically when time ran out">⏱</span>' : ''}</td><td>${p.won}</td><td><b>${p.score}</b></td></tr>`).join('')}
       </tbody></table></div>`;
 
@@ -313,7 +318,7 @@
       ${trickPlays.length ? trickPlays.map((pl) => `<div class="play">
           ${cardHTML(pl.card, { win: v.phase === 'trickEnd' && pl.pid === v.trickWinner })}
           <div class="who">${esc(nameOf(v, pl.pid))}</div></div>`).join('')
-        : `<div class="empty">${v.phase === 'playing' ? (myTurn ? 'Lead any card' : 'Waiting for the lead…') : ''}</div>`}
+        : `<div class="empty">${v.phase === 'playing' ? (myTurn ? '⭐ You lead: play any card' : `<b>${esc(turnName)}</b> leads this trick`) : ''}</div>`}
     </div>`;
     const reveal = `<div class="reveal">${v.players.map((p, i) => `<div class="reveal-bid" style="animation-delay:${i * 120}ms">
         <div class="num">${p.bid}</div><div class="who">${esc(p.name)}${p.autoBid ? ' ⏱' : ''}</div></div>`).join('')}</div>`;
@@ -335,6 +340,7 @@
       <div class="info">
         ${S.role === 'host' ? '<button class="ghost small end-game" data-act="abort">⏹ End game</button>' : ''}
         <div class="pill">Round <b>${v.round}</b> / ${v.maxRounds}</div>
+        <div class="pill" title="Dealer this round">🃏 Dealer: <b>${esc(nameOf(v, v.dealerId))}</b></div>
         <div class="pill trumpbox">Trump: <b>${trumpText}</b>${v.trumpCard ? cardHTML(v.trumpCard, { small: true }) : ''}</div>
         ${me && me.bid !== null ? `<div class="pill">You: <b>${me.won}</b> of <b>${me.bid}</b></div>` : ''}
       </div>

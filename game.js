@@ -262,6 +262,12 @@
       phase: state.phase, round: state.round, maxRounds: state.maxRounds, me: pid,
       dealerId: (state.players[state.dealer] || {}).id || null,
       turnId: waitingOn(state),
+      // who opens the current (or, while bidding, the first) trick
+      leaderId: state.phase === 'lobby' ? null
+        : state.trick.length ? state.trick[0].pid
+        : state.phase === 'playing' ? currentId(state)
+        : state.phase === 'bidding' || state.phase === 'reveal' ? (state.players[(state.dealer + 1) % state.players.length] || {}).id
+        : null,
       players: state.players.map((p) => ({
         id: p.id, name: p.name, bot: p.bot, connected: p.connected,
         handCount: (state.hands[p.id] || []).length,
