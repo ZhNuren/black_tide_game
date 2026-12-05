@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Black Tide — a pirate bidding card game</title>
+  <meta name="description" content="Bid how many tricks you'll take, then play with friends online. Free, no sign-up.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏴</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🏴 Black Tide</div>
+    <div class="topbar-right">
+      <span id="room-badge" hidden></span>
+      <button class="ghost" id="rules-btn">Rules</button>
+    </div>
+  </header>
+
+  <main id="app"></main>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="rules">
+    <form method="dialog"><button class="close" aria-label="Close">✕</button></form>
+    <h2>How to play</h2>
+    <p><b>Goal:</b> each round, predict <i>exactly</i> how many tricks you'll win.</p>
+    <ol>
+      <li>Round 1 deals 1 card each, round 2 deals 2, and so on (10 rounds, fewer at big tables).</li>
+      <li>After dealing, one card is flipped. If it's a number card, its suit is <b>trump</b> this round. If it's a special card, there's no trump.</li>
+      <li>Starting left of the dealer, everyone bids in turn. The last bidder can't make the total bids equal the number of tricks, so someone always misses.</li>
+      <li>Play tricks: you must follow the suit of the first number card played if you can. Special cards can always be played.</li>
+      <li>The highest trump wins, otherwise the highest card of the led suit. Then the special cards change things:</li>
+    </ol>
+    <div class="rules-specials">
+      <div><span class="sp-icon">💣</span><b>Cannon ×2</b>: beats every number card. If two are played, the first one wins.</div>
+      <div><span class="sp-icon">🌫️</span><b>Fog ×3</b>: always loses. Only if every card is Fog does the first Fog win.</div>
+      <div><span class="sp-icon">🏴</span><b>Mutiny ×1</b>: flips the trick. Cannons do nothing and the <b>lowest</b> number card wins, any suit. With no number cards, Mutiny wins.</div>
+    </div>
+    <h3>Scoring</h3>
+    <ul>
+      <li>Exact bid: <b>10 + 5 per trick</b> (a bid of 0 that you make = 10).</li>
+      <li>Missed bid: <b>−5 per trick</b> you were off by.</li>
+    </ul>
+    <p class="muted">Suits: ⚓ Anchors, 🧭 Compasses, 🏮 Lanterns, 🪙 Coins, each 1–13.</p>
+  </dialog>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="game.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
