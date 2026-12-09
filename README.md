@@ -29,4 +29,5 @@ Netlify Drop (drag the folder onto https://app.netlify.com/drop) or Cloudflare P
 
 ## Known limits
 - Peer-to-peer can fail on some strict corporate or mobile networks (no TURN relay is configured).
+- Voice chat connects everyone to everyone directly, so it works best with up to about 6 people talking at once. It needs microphone permission, and the same networks that block the game can block voice.
 - If the host closes their tab, the game ends.

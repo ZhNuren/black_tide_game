@@ -210,7 +210,11 @@ dialog li { margin: .3rem 0; }
 .rules-specials div { background: #ffffff0a; padding: .5rem .7rem; border-radius: 10px; }
 .sp-icon { margin-right: .4rem; }
 
-#chat-btn { white-space: nowrap; }
+#chat-btn, #voice-btn, #mute-btn { white-space: nowrap; }
+#voice-btn.on { border-color: var(--green); color: var(--green); }
+#mute-btn.muted { border-color: var(--red); color: var(--red); }
+#voice-bar { padding: .35rem 1.2rem; font-size: .88em; background: #4fbf7a14; border-bottom: 1px solid #ffffff12; }
+#voice-bar .vc.me { color: var(--green); }
 #chat-unread { margin-left: .35rem; background: var(--red); color: #fff; border-radius: 99px; padding: 0 .45em; font-size: .75em; font-weight: 700; }
 #chat {
   position: fixed; right: 1rem; bottom: 1rem; width: 320px; height: min(440px, 70vh); z-index: 9;
@@ -228,6 +232,9 @@ dialog li { margin: .3rem 0; }
 #chat-form input { padding: .45em .7em; }
 
 @media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: .4rem; padding: .5rem .7rem; }
+  .topbar-right { gap: .3rem; flex-wrap: wrap; justify-content: flex-end; }
+  .topbar-right button { padding: .4em .6em; font-size: .85em; }
   #chat { right: 0; left: 0; bottom: 0; width: auto; height: 55vh; border-radius: var(--radius) var(--radius) 0 0; }
   .layout { grid-template-columns: 1fr; }
   .card { width: 58px; height: 84px; } .card .pip { font-size: 1.5rem; }

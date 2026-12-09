@@ -28,6 +28,12 @@
     hostConn: null,
     // chat
     chat: [], chatOpen: false, unread: 0,
+    // voice
+    voice: [],           // roster from the host: [{pid, name, peerId, muted}]
+    hostVoice: new Map(),// host only: pid -> {peerId, muted}
+    mic: null,           // our MediaStream while voice is on
+    muted: false,
+    calls: new Map(),    // peerId -> {call, audio}
   };
 
   // ---------- helpers ----------
@@ -56,6 +62,7 @@
       history.replaceState(null, '', `?room=${S.roomCode}`);
       hostSync();
     });
+    peer.on('call', onCall);
     peer.on('connection', (conn) => {
       conn.on('data', (msg) => hostOnMessage(conn, msg));
       conn.on('close', () => hostOnClose(conn));
@@ -88,15 +95,18 @@
       S.conns.set(pid, conn);
       conn.send({ type: 'chatHistory', msgs: S.chat });
       hostSync();
+      hostVoiceBroadcast();
       return;
     }
     if (msg.type === 'action' && conn.pid) hostAct(conn.pid, msg.action, conn);
     if (msg.type === 'chat' && conn.pid) hostChat(conn.pid, msg.text);
+    if (msg.type === 'voice' && conn.pid) hostVoiceSet(conn.pid, conn.peer, msg.on, msg.muted);
   }
 
   function hostOnClose(conn) {
     if (!conn.pid || S.conns.get(conn.pid) !== conn) return;
     S.conns.delete(conn.pid);
+    if (S.hostVoice.delete(conn.pid)) hostVoiceBroadcast();
     const g = S.game;
     if (g.phase === 'lobby') BT.removePlayer(g, conn.pid);
     else { const p = g.players.find((x) => x.id === conn.pid); if (p) p.connected = false; }
@@ -194,6 +204,124 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.chatOpen && !document.getElementById('rules').open) setChatOpen(false); });
 
+  // ---------- voice (everyone with voice on calls each other directly; the host keeps the list) ----------
+  function hostVoiceSet(pid, peerId, on, muted) {
+    if (on) S.hostVoice.set(pid, { peerId: String(peerId), muted: !!muted });
+    else S.hostVoice.delete(pid);
+    hostVoiceBroadcast();
+  }
+  function hostVoiceBroadcast() {
+    const g = S.game;
+    if (!g) return;
+    const list = [...S.hostVoice].map(([pid, v]) => {
+      const p = g.players.find((x) => x.id === pid);
+      return { pid, name: p ? p.name : '?', peerId: v.peerId, muted: v.muted };
+    });
+    for (const c of S.conns.values()) if (c.open) c.send({ type: 'voiceRoster', list });
+    gotRoster(list);
+  }
+  function tellVoice() {
+    const on = !!S.mic;
+    if (S.role === 'host') hostVoiceSet(token, S.peer.id, on, S.muted);
+    else if (S.hostConn && S.hostConn.open) S.hostConn.send({ type: 'voice', on, muted: S.muted });
+  }
+  async function voiceOn() {
+    if (S.mic) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Voice needs a secure (https) page and a browser with microphone support.'); return; }
+    try {
+      S.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+    } catch (e) {
+      toast(e && e.name === 'NotAllowedError' ? 'Microphone permission was blocked. Allow it in the browser’s address bar.' : 'Could not open the microphone.');
+      return;
+    }
+    if (S.status !== 'table') { voiceOff(); return; }
+    S.muted = false;
+    tellVoice();
+    connectVoice();
+    renderVoice();
+  }
+  function voiceOff() {
+    if (S.mic) S.mic.getTracks().forEach((t) => t.stop());
+    S.mic = null;
+    for (const peerId of [...S.calls.keys()]) dropCall(peerId);
+    if (S.status === 'table') tellVoice();
+    renderVoice();
+  }
+  function setMuted(m) {
+    S.muted = m;
+    if (S.mic) S.mic.getAudioTracks().forEach((t) => { t.enabled = !m; });
+    tellVoice();
+    renderVoice();
+  }
+  function gotRoster(list) {
+    S.voice = Array.isArray(list) ? list : [];
+    connectVoice();
+    renderVoice();
+  }
+  // call everyone in the roster we're not talking to yet; only the lower peer id dials, so each pair has one call
+  function connectVoice() {
+    const others = new Set(S.voice.filter((v) => v.pid !== token).map((v) => v.peerId));
+    for (const peerId of [...S.calls.keys()]) if (!others.has(peerId)) dropCall(peerId);
+    if (!S.mic || !S.peer) return;
+    for (const peerId of others) {
+      if (S.calls.has(peerId) || !(S.peer.id < peerId)) continue;
+      wireCall(S.peer.call(peerId, S.mic));
+    }
+  }
+  function onCall(call) {
+    if (!S.mic) { call.close(); return; }
+    if (S.calls.has(call.peer)) dropCall(call.peer);
+    call.answer(S.mic);
+    wireCall(call);
+  }
+  function wireCall(call) {
+    if (!call) return;
+    const entry = { call, audio: null };
+    S.calls.set(call.peer, entry);
+    call.on('stream', (remote) => {
+      if (S.calls.get(call.peer) !== entry) return;
+      if (!entry.audio) { entry.audio = new Audio(); entry.audio.autoplay = true; document.body.appendChild(entry.audio); }
+      entry.audio.srcObject = remote;
+      entry.audio.play().catch(() => toast('Tap anywhere to hear voice chat.'));
+      renderVoice();
+    });
+    const gone = () => { if (S.calls.get(call.peer) === entry) { dropCall(call.peer); renderVoice(); } };
+    call.on('close', gone);
+    call.on('error', gone);
+  }
+  function dropCall(peerId) {
+    const e = S.calls.get(peerId);
+    if (!e) return;
+    S.calls.delete(peerId);
+    try { e.call.close(); } catch {}
+    if (e.audio) { e.audio.srcObject = null; e.audio.remove(); }
+  }
+  // browsers may block audio until the page is touched
+  document.addEventListener('pointerdown', () => { for (const e of S.calls.values()) if (e.audio && e.audio.paused) e.audio.play().catch(() => {}); });
+
+  const $voiceBtn = document.getElementById('voice-btn');
+  const $muteBtn = document.getElementById('mute-btn');
+  const $voiceBar = document.getElementById('voice-bar');
+  function renderVoice() {
+    const inRoom = S.status === 'table';
+    $voiceBtn.hidden = !inRoom;
+    const on = !!S.mic;
+    $voiceBtn.classList.toggle('on', on);
+    $voiceBtn.textContent = on ? '📞 Leave voice' : `🎙 Voice${S.voice.length ? ` (${S.voice.length})` : ''}`;
+    $muteBtn.hidden = !inRoom || !on;
+    $muteBtn.textContent = S.muted ? '🔇 Unmute' : '🔊 Mute';
+    $muteBtn.classList.toggle('muted', S.muted);
+    $voiceBar.hidden = !inRoom || !S.voice.length;
+    $voiceBar.innerHTML = '🎙 In voice: ' + S.voice.map((v) => {
+      const me = v.pid === token;
+      const linked = me || (S.calls.get(v.peerId) || {}).audio;
+      const state = v.muted ? ' 🔇' : (on && !linked ? ' <span class="muted">(connecting…)</span>' : '');
+      return `<span class="vc${me ? ' me' : ''}">${esc(v.name)}${me ? ' (you)' : ''}${state}</span>`;
+    }).join(', ') + (on ? '' : ' <span class="muted">· press 🎙 Voice to join</span>');
+  }
+  $voiceBtn.addEventListener('click', () => (S.mic ? voiceOff() : voiceOn()));
+  $muteBtn.addEventListener('click', () => setMuted(!S.muted));
+
   function hostSync() {
     const g = S.game;
     for (const [pid, conn] of S.conns) if (conn.open) conn.send({ type: 'state', view: BT.viewFor(g, pid), code: S.roomCode });
@@ -227,6 +355,7 @@
     S.role = 'guest'; S.roomCode = code; S.status = 'connecting'; render();
     const peer = new Peer();
     S.peer = peer;
+    peer.on('call', onCall);
     let opened = false;
     peer.on('open', () => {
       const conn = peer.connect(PREFIX + code, { reliable: true });
@@ -238,6 +367,7 @@
           S.status = 'table'; setView(msg.view);
         }
         else if (msg.type === 'chat') { S.chat.push(msg.msg); if (S.chat.length > CHAT_KEEP) S.chat.shift(); gotChat(msg.msg); }
+        else if (msg.type === 'voiceRoster') gotRoster(msg.list);
         else if (msg.type === 'chatHistory') { S.chat = Array.isArray(msg.msgs) ? msg.msgs : []; renderChat(); }
         else if (msg.type === 'error') toast(msg.msg);
         else if (msg.type === 'reject') fail(msg.msg);
@@ -256,7 +386,8 @@
     for (const c of S.conns.values()) { try { c.send({ type: 'reject', msg: 'The host closed the room.' }); } catch {} }
     setTimeout(() => {
       if (S.peer) S.peer.destroy();
-      Object.assign(S, { role: null, roomCode: null, peer: null, view: null, game: null, conns: new Map(), status: 'home', chat: [], unread: 0 });
+      voiceOff();
+      Object.assign(S, { hostVoice: new Map(), voice: [], role: null, roomCode: null, peer: null, view: null, game: null, conns: new Map(), status: 'home', chat: [], unread: 0 });
       history.replaceState(null, '', location.pathname);
       render();
     }, 300);
@@ -286,7 +417,7 @@
   }
   setInterval(tickCountdown, 200);
 
-  function fail(msg) { S.status = 'error'; S.error = msg; render(); }
+  function fail(msg) { voiceOff(); S.status = 'error'; S.error = msg; render(); }
 
   // ---------- rendering ----------
   function cardHTML(card, opts = {}) {
@@ -512,6 +643,7 @@
     else if (S.view) $app.innerHTML = S.view.phase === 'lobby' ? renderLobby(S.view) : renderTable(S.view);
     tickCountdown();
     renderChat();
+    renderVoice();
     if (document.getElementById('rules').open) renderRules();
   }
 

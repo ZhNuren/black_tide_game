@@ -6,17 +6,20 @@
   <title>Black Tide — a pirate bidding card game</title>
   <meta name="description" content="Bid how many tricks you'll take, then play with friends online. Free, no sign-up.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏴</text></svg>">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">🏴 Black Tide</div>
     <div class="topbar-right">
       <span id="room-badge" hidden></span>
+      <button class="ghost" id="voice-btn" hidden>🎙 Voice</button>
+      <button class="ghost" id="mute-btn" hidden>🔊 Mute</button>
       <button class="ghost" id="chat-btn" hidden>💬 Chat<span id="chat-unread" hidden></span></button>
       <button class="ghost" id="rules-btn">Rules</button>
     </div>
   </header>
+  <div id="voice-bar" hidden></div>
 
   <main id="app"></main>
   <div id="toast" role="status" aria-live="polite"></div>
@@ -58,7 +61,7 @@
 
   <!-- bump ?v= on every release so browsers don't mix old and new files -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="game.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <script src="game.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
