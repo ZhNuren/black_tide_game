@@ -26,6 +26,8 @@
     deadline: 0,         // local time when bidding closes
     // guest only
     hostConn: null,
+    // chat
+    chat: [], chatOpen: false, unread: 0,
   };
 
   // ---------- helpers ----------
@@ -84,10 +86,12 @@
       if (old && old !== conn) old.close();
       conn.pid = pid;
       S.conns.set(pid, conn);
+      conn.send({ type: 'chatHistory', msgs: S.chat });
       hostSync();
       return;
     }
     if (msg.type === 'action' && conn.pid) hostAct(conn.pid, msg.action, conn);
+    if (msg.type === 'chat' && conn.pid) hostChat(conn.pid, msg.text);
   }
 
   function hostOnClose(conn) {
@@ -123,6 +127,66 @@
     if (err) { if (conn) conn.send({ type: 'error', msg: err }); else toast(err); return; }
     hostSync();
   }
+
+  // ---------- chat (the host relays every message to everyone) ----------
+  const CHAT_MAX = 200, CHAT_KEEP = 100;
+  function hostChat(pid, text) {
+    text = String(text || '').trim().slice(0, CHAT_MAX);
+    const p = S.game && S.game.players.find((x) => x.id === pid);
+    if (!text || !p) return;
+    const m = { from: pid, name: p.name, text, ts: Date.now() };
+    S.chat.push(m);
+    if (S.chat.length > CHAT_KEEP) S.chat.splice(0, S.chat.length - CHAT_KEEP);
+    for (const c of S.conns.values()) if (c.open) c.send({ type: 'chat', msg: m });
+    gotChat(m);
+  }
+  function sendChat(text) {
+    if (S.role === 'host') hostChat(token, text);
+    else if (S.hostConn && S.hostConn.open) S.hostConn.send({ type: 'chat', text });
+  }
+  function gotChat(m) {
+    if (!S.chatOpen && m.from !== token) {
+      S.unread++;
+      toast(`💬 ${m.name}: ${m.text.length > 60 ? m.text.slice(0, 60) + '…' : m.text}`);
+    }
+    renderChat();
+  }
+  const $chat = document.getElementById('chat');
+  const $chatLog = document.getElementById('chat-log');
+  const $chatBtn = document.getElementById('chat-btn');
+  const $unread = document.getElementById('chat-unread');
+  function renderChat() {
+    const inRoom = S.status === 'table';
+    $chatBtn.hidden = !inRoom;
+    if (!inRoom) S.chatOpen = false;
+    $chat.hidden = !S.chatOpen;
+    $unread.hidden = !S.unread;
+    $unread.textContent = S.unread > 9 ? '9+' : S.unread;
+    if (!S.chatOpen) return;
+    const atBottom = $chatLog.scrollHeight - $chatLog.scrollTop - $chatLog.clientHeight < 40;
+    $chatLog.innerHTML = S.chat.length
+      ? S.chat.map((m) => `<div class="msg${m.from === token ? ' me' : ''}"><b>${esc(m.name)}</b><time>${new Date(m.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time><br>${esc(m.text)}</div>`).join('')
+      : '<div class="empty">No messages yet. Say ahoy!</div>';
+    if (atBottom || $chatLog.dataset.n !== String(S.chat.length)) $chatLog.scrollTop = $chatLog.scrollHeight;
+    $chatLog.dataset.n = S.chat.length;
+  }
+  function setChatOpen(open) {
+    S.chatOpen = open;
+    if (open) S.unread = 0;
+    renderChat();
+    if (open) document.getElementById('chat-input').focus();
+  }
+  $chatBtn.addEventListener('click', () => setChatOpen(!S.chatOpen));
+  document.getElementById('chat-close').addEventListener('click', () => setChatOpen(false));
+  document.getElementById('chat-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = document.getElementById('chat-input');
+    const text = inp.value.trim();
+    if (!text) return;
+    sendChat(text);
+    inp.value = '';
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.chatOpen && !document.getElementById('rules').open) setChatOpen(false); });
 
   function hostSync() {
     const g = S.game;
@@ -167,6 +231,8 @@
           if (S.view && S.view.phase !== 'lobby' && msg.view.phase === 'lobby') toast('The host ended the game.');
           S.status = 'table'; setView(msg.view);
         }
+        else if (msg.type === 'chat') { S.chat.push(msg.msg); if (S.chat.length > CHAT_KEEP) S.chat.shift(); gotChat(msg.msg); }
+        else if (msg.type === 'chatHistory') { S.chat = Array.isArray(msg.msgs) ? msg.msgs : []; renderChat(); }
         else if (msg.type === 'error') toast(msg.msg);
         else if (msg.type === 'reject') fail(msg.msg);
       });
@@ -184,7 +250,7 @@
     for (const c of S.conns.values()) { try { c.send({ type: 'reject', msg: 'The host closed the room.' }); } catch {} }
     setTimeout(() => {
       if (S.peer) S.peer.destroy();
-      Object.assign(S, { role: null, roomCode: null, peer: null, view: null, game: null, conns: new Map(), status: 'home' });
+      Object.assign(S, { role: null, roomCode: null, peer: null, view: null, game: null, conns: new Map(), status: 'home', chat: [], unread: 0 });
       history.replaceState(null, '', location.pathname);
       render();
     }, 300);
@@ -439,6 +505,7 @@
     else if (S.status === 'error') $app.innerHTML = `<div class="panel center-msg"><p>${esc(S.error)}</p><a class="btn primary" href="${location.pathname}">Back to start</a></div>`;
     else if (S.view) $app.innerHTML = S.view.phase === 'lobby' ? renderLobby(S.view) : renderTable(S.view);
     tickCountdown();
+    renderChat();
     if (document.getElementById('rules').open) renderRules();
   }
 
