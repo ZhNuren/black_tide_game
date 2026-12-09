@@ -432,6 +432,7 @@
     const peer = new Peer();
     S.peer = peer;
     peer.on('call', onCall);
+    S.joinTries = 0;
     peer.on('open', () => { if (!S.hostConn) guestConnect(true); });
     peer.on('error', (e) => {
       if (S.reconnecting) return; // the retry loop deals with it
@@ -467,7 +468,19 @@
     conn.on('close', () => { if (S.hostConn === conn && S.status === 'table') startReconnect(); });
     setTimeout(() => {
       if (opened || S.hostConn !== conn) return;
-      if (first) { fail(`Couldn't reach room ${S.roomCode}. Check the code, and make sure the host still has the game open.`); return; }
+      if (first) {
+        // a direct connection sometimes needs a second or third try; then it's almost always the network
+        try { conn.close(); } catch {}
+        if (++S.joinTries < 3) {
+          S.connectMsg = `Still trying to reach room ${S.roomCode}… (attempt ${S.joinTries + 1} of 3)`;
+          render();
+          guestConnect(true);
+          return;
+        }
+        fail(`Couldn't connect to room ${S.roomCode}. The room exists, but your network and the host's network can't link up directly. ` +
+          'This happens on some mobile data, school/work Wi-Fi and routers. Try switching between Wi-Fi and mobile data (you or the host), then reload.');
+        return;
+      }
       try { conn.close(); } catch {}
       guestRetry();
     }, first ? 12000 : 4000);
