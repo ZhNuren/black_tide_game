@@ -142,9 +142,15 @@
   }
   function sendChat(text) {
     if (S.role === 'host') hostChat(token, text);
-    else if (S.hostConn && S.hostConn.open) S.hostConn.send({ type: 'chat', text });
+    else if (S.hostConn && S.hostConn.open) {
+      S.hostConn.send({ type: 'chat', text });
+      // the host echoes every message back; if it doesn't, the host is running an old version of the page
+      clearTimeout(sendChat._t);
+      sendChat._t = setTimeout(() => toast('Message not delivered: the host should reload the page.'), 4000);
+    }
   }
   function gotChat(m) {
+    if (m.from === token) clearTimeout(sendChat._t);
     if (!S.chatOpen && m.from !== token) {
       S.unread++;
       toast(`💬 ${m.name}: ${m.text.length > 60 ? m.text.slice(0, 60) + '…' : m.text}`);
