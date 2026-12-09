@@ -201,6 +201,28 @@
     if (!text) return;
     sendChat(text);
     inp.value = '';
+    $emojiPick.hidden = true; $emojiBtn.setAttribute('aria-expanded', 'false');
+  });
+  // emoji picker (desktop keyboards have no emoji key)
+  const EMOJIS = ('😀 😂 🤣 😅 😊 😉 😎 🤔 😏 😬 😱 😭 😡 🥳 😴 🤯 🙄 😇 🤫 🤝 👍 👎 👏 🙌 🙏 💪 👀 🫡 ' +
+    '❤️ 🔥 💯 ✨ 🎉 🏆 💀 ☠️ 🏴‍☠️ ⚓ 🪙 💎 🦜 🌊 🐙 🦈 🍀 🎲 🃏 🍺 🍻 🤞 😤 🫠 ✅ ❌').split(' ');
+  const $emojiPick = document.getElementById('emoji-pick');
+  const $emojiBtn = document.getElementById('emoji-btn');
+  $emojiPick.innerHTML = EMOJIS.map((e) => `<button type="button" data-emoji="${e}" aria-label="${e}">${e}</button>`).join('');
+  $emojiBtn.addEventListener('click', () => {
+    $emojiPick.hidden = !$emojiPick.hidden;
+    $emojiBtn.setAttribute('aria-expanded', String(!$emojiPick.hidden));
+  });
+  $emojiPick.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-emoji]');
+    if (!b) return;
+    const inp = document.getElementById('chat-input');
+    const at = inp.selectionStart ?? inp.value.length, end = inp.selectionEnd ?? at;
+    const next = inp.value.slice(0, at) + b.dataset.emoji + inp.value.slice(end);
+    if (next.length > inp.maxLength) return;
+    inp.value = next;
+    const pos = at + b.dataset.emoji.length;
+    inp.focus(); inp.setSelectionRange(pos, pos);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.chatOpen && !document.getElementById('rules').open) setChatOpen(false); });
 

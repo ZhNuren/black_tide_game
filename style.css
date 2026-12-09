@@ -7,6 +7,7 @@
   --radius: 14px;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; min-height: 100%; }
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -230,6 +231,11 @@ dialog li { margin: .3rem 0; }
 #chat-log .empty { color: var(--muted); text-align: center; margin: auto; }
 #chat-form { padding: .5rem; border-top: 1px solid #ffffff14; }
 #chat-form input { padding: .45em .7em; }
+#emoji-btn { font-size: 1.1rem; padding: .2em .4em; border: none; }
+#emoji-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.2rem, 1fr)); gap: 2px; max-height: 9.5rem; overflow-y: auto; padding: .4rem; border-top: 1px solid #ffffff14; }
+#emoji-pick[hidden] { display: none; }
+#emoji-pick button { font-size: 1.3rem; padding: .15em 0; background: transparent; border: none; border-radius: 8px; }
+#emoji-pick button:hover { background: #ffffff14; }
 
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; gap: .4rem; padding: .5rem .7rem; }
