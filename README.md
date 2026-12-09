@@ -6,7 +6,7 @@ Play online with friends: one person creates a room and shares the link. There's
 ## How it works
 - Static files only (`index.html`, `style.css`, `game.js`, `app.js`), so any free static host works.
 - Players connect peer-to-peer through WebRTC ([PeerJS](https://peerjs.com), using its free public broker).
-- The host's browser runs the game. **The host must keep their tab open** for the whole game.
+- The host's browser runs the game and saves it after every move. If the host reloads or loses connection, the room reopens with the same code and everyone reconnects automatically. While the host is away, the game is paused.
 - Guests who reload rejoin their seat automatically (same browser).
 
 ## Play locally
@@ -30,4 +30,4 @@ Netlify Drop (drag the folder onto https://app.netlify.com/drop) or Cloudflare P
 ## Known limits
 - Peer-to-peer can fail on some strict corporate or mobile networks (no TURN relay is configured).
 - Voice chat connects everyone to everyone directly, so it works best with up to about 6 people talking at once. It needs microphone permission, and the same networks that block the game can block voice.
-- If the host closes their tab, the game ends.
+- The save lives in the host's browser only. If the host switches to another device, or doesn't come back within 12 hours, the game is lost. Guests give up reconnecting after 3 minutes; they can reload to rejoin later.

@@ -10,6 +10,7 @@
   const store = {
     get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+    del: (k) => { try { localStorage.removeItem(k); } catch {} },
   };
   let token = store.get('bt-token');
   if (!token) { token = 'p' + Math.random().toString(36).slice(2, 10); store.set('bt-token', token); }
@@ -50,29 +51,78 @@
   }
 
   // ---------- host ----------
-  function hostCreate(name) {
-    S.role = 'host'; S.status = 'connecting'; render();
-    S.roomCode = makeCode();
-    const peer = new Peer(PREFIX + S.roomCode);
-    S.peer = peer;
-    peer.on('open', () => {
-      S.game = BT.newGame();
-      BT.addPlayer(S.game, { id: token, name });
-      S.status = 'table';
-      history.replaceState(null, '', `?room=${S.roomCode}`);
-      hostSync();
-    });
-    peer.on('call', onCall);
-    peer.on('connection', (conn) => {
-      conn.on('data', (msg) => hostOnMessage(conn, msg));
-      conn.on('close', () => hostOnClose(conn));
-    });
-    peer.on('error', (e) => {
-      if (e.type === 'unavailable-id') { peer.destroy(); hostCreate(name); return; }
-      if (S.status !== 'table') fail('Could not create a room: ' + (e.message || e.type));
-      else toast('Network issue: ' + (e.type || e.message));
-    });
-    peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
+  // The host's browser saves the game after every change, so a reload (or a dropped connection)
+  // reopens the same room and carries on where it stopped.
+  const SAVE_KEY = 'bt-host';
+  const SAVE_HOURS = 12;
+  function hostSave() {
+    if (S.role !== 'host' || !S.game || S.closing) return;
+    store.set(SAVE_KEY, JSON.stringify({ code: S.roomCode, game: S.game, chat: S.chat, ts: Date.now() }));
+  }
+  function loadSave() {
+    try {
+      const d = JSON.parse(store.get(SAVE_KEY, 'null'));
+      if (d && /^[A-Z]{5}$/.test(d.code) && d.game && Date.now() - d.ts < SAVE_HOURS * 3600e3) return d;
+    } catch {}
+    return null;
+  }
+
+  function hostCreate(name, saved) {
+    S.role = 'host'; S.status = 'connecting';
+    S.roomCode = saved ? saved.code : makeCode();
+    S.connectMsg = saved ? `Reopening room ${S.roomCode}…` : '';
+    render();
+    let tries = 0;
+    const open = () => {
+      const peer = new Peer(PREFIX + S.roomCode);
+      S.peer = peer;
+      peer.on('open', () => {
+        if (saved) restoreGame(saved);
+        else { S.game = BT.newGame(); BT.addPlayer(S.game, { id: token, name }); }
+        S.status = 'table';
+        history.replaceState(null, '', `?room=${S.roomCode}`);
+        hostSync();
+      });
+      peer.on('call', onCall);
+      peer.on('connection', (conn) => {
+        conn.on('data', (msg) => hostOnMessage(conn, msg));
+        conn.on('close', () => hostOnClose(conn));
+      });
+      peer.on('error', (e) => {
+        if (e.type === 'unavailable-id') {
+          peer.destroy();
+          if (!saved) { S.roomCode = makeCode(); open(); return; }
+          // the server can take a few seconds to release the code of the page we just reloaded
+          // (up to a couple of minutes if the old page lost its connection instead of closing)
+          if (++tries <= 60) { setTimeout(open, 2000); return; }
+          fail(`Couldn't reopen room ${S.roomCode}. Is it still open in another tab or window?`);
+          return;
+        }
+        if (S.status !== 'table') fail('Could not create a room: ' + (e.message || e.type));
+        else toast('Network issue: ' + (e.type || e.message));
+      });
+      peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
+    };
+    open();
+  }
+
+  function restoreGame(saved) {
+    const g = saved.game;
+    S.game = g;
+    S.chat = Array.isArray(saved.chat) ? saved.chat : [];
+    // everyone has to reconnect; their seats, cards and scores are kept
+    for (const p of g.players) p.connected = p.bot || p.id === token;
+    // give people time to come back before bids are picked for them
+    if (g.phase === 'bidding') g.bidDeadline = Math.max(g.bidDeadline, Date.now() + 20000);
+    if (g.phase === 'lobby') {
+      setTimeout(() => {
+        if (S.game !== g || g.phase !== 'lobby') return;
+        const before = g.players.length;
+        g.players = g.players.filter((p) => p.connected);
+        if (g.players.length !== before) hostSync();
+      }, 60000);
+    }
+    toast('Game restored. Waiting for your crew to reconnect…');
   }
 
   function hostOnMessage(conn, msg) {
@@ -148,6 +198,7 @@
     S.chat.push(m);
     if (S.chat.length > CHAT_KEEP) S.chat.splice(0, S.chat.length - CHAT_KEEP);
     for (const c of S.conns.values()) if (c.open) c.send({ type: 'chat', msg: m });
+    hostSave();
     gotChat(m);
   }
   function sendChat(text) {
@@ -349,6 +400,7 @@
     for (const [pid, conn] of S.conns) if (conn.open) conn.send({ type: 'state', view: BT.viewFor(g, pid), code: S.roomCode });
     setView(BT.viewFor(g, token));
     hostSchedule();
+    hostSave();
   }
 
   function hostSchedule() {
@@ -374,42 +426,81 @@
 
   // ---------- guest ----------
   function guestJoin(code, name) {
-    S.role = 'guest'; S.roomCode = code; S.status = 'connecting'; render();
+    S.role = 'guest'; S.roomCode = code; S.status = 'connecting'; S.guestName = name; S.connectMsg = '';
+    render();
+    store.set('bt-joined', code);
     const peer = new Peer();
     S.peer = peer;
     peer.on('call', onCall);
-    let opened = false;
-    peer.on('open', () => {
-      const conn = peer.connect(PREFIX + code, { reliable: true });
-      S.hostConn = conn;
-      conn.on('open', () => { opened = true; conn.send({ type: 'join', name, token }); });
-      conn.on('data', (msg) => {
-        if (msg.type === 'state') {
-          if (S.view && S.view.phase !== 'lobby' && msg.view.phase === 'lobby') toast('The host ended the game.');
-          S.status = 'table'; setView(msg.view);
-        }
-        else if (msg.type === 'chat') { S.chat.push(msg.msg); if (S.chat.length > CHAT_KEEP) S.chat.shift(); gotChat(msg.msg); }
-        else if (msg.type === 'voiceRoster') gotRoster(msg.list);
-        else if (msg.type === 'chatHistory') { S.chat = Array.isArray(msg.msgs) ? msg.msgs : []; renderChat(); }
-        else if (msg.type === 'error') toast(msg.msg);
-        else if (msg.type === 'reject') fail(msg.msg);
-      });
-      conn.on('close', () => { if (S.status === 'table') fail('Lost connection to the host. Reload the page to rejoin.'); });
-      setTimeout(() => { if (!opened) fail(`Couldn't reach room ${code}. Check the code, and make sure the host still has the game open.`); }, 12000);
-    });
+    peer.on('open', () => { if (!S.hostConn) guestConnect(true); });
     peer.on('error', (e) => {
+      if (S.reconnecting) return; // the retry loop deals with it
       if (e.type === 'peer-unavailable') fail(`Room ${code} doesn't exist (or the host closed it).`);
       else if (S.status !== 'table') fail('Connection problem: ' + (e.message || e.type));
     });
+    peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
+  }
+
+  function guestConnect(first) {
+    const conn = S.peer.connect(PREFIX + S.roomCode, { reliable: true });
+    S.hostConn = conn;
+    let opened = false;
+    conn.on('open', () => {
+      opened = true;
+      const was = S.reconnecting;
+      S.reconnecting = 0;
+      conn.send({ type: 'join', name: S.guestName, token });
+      if (S.mic) tellVoice();
+      if (was) { toast('Reconnected!'); render(); }
+    });
+    conn.on('data', (msg) => {
+      if (msg.type === 'state') {
+        if (S.view && S.view.phase !== 'lobby' && msg.view.phase === 'lobby') toast('The host ended the game.');
+        S.status = 'table'; setView(msg.view);
+      }
+      else if (msg.type === 'chat') { S.chat.push(msg.msg); if (S.chat.length > CHAT_KEEP) S.chat.shift(); gotChat(msg.msg); }
+      else if (msg.type === 'voiceRoster') gotRoster(msg.list);
+      else if (msg.type === 'chatHistory') { S.chat = Array.isArray(msg.msgs) ? msg.msgs : []; renderChat(); }
+      else if (msg.type === 'error') toast(msg.msg);
+      else if (msg.type === 'reject') { store.del('bt-joined'); fail(msg.msg); }
+    });
+    conn.on('close', () => { if (S.hostConn === conn && S.status === 'table') startReconnect(); });
+    setTimeout(() => {
+      if (opened || S.hostConn !== conn) return;
+      if (first) { fail(`Couldn't reach room ${S.roomCode}. Check the code, and make sure the host still has the game open.`); return; }
+      try { conn.close(); } catch {}
+      guestRetry();
+    }, first ? 12000 : 4000);
+  }
+
+  // The host dropped (reloaded, lost signal…): keep the table on screen and keep trying for a while.
+  const RECONNECT_MS = 3 * 60 * 1000;
+  function startReconnect() {
+    if (S.reconnecting) return;
+    S.reconnecting = Date.now();
+    render();
+    setTimeout(guestRetry, 1500);
+  }
+  function guestRetry() {
+    if (!S.reconnecting || S.status !== 'table') return;
+    if (Date.now() - S.reconnecting > RECONNECT_MS) {
+      S.reconnecting = 0;
+      fail('The host has been gone for 3 minutes. Reload the page to try again.');
+      return;
+    }
+    if (S.peer.disconnected && !S.peer.destroyed) S.peer.reconnect();
+    guestConnect(false);
   }
 
   function hostCloseRoom() {
     S.timers.forEach(clearTimeout);
+    S.closing = true;
+    store.del(SAVE_KEY);
     for (const c of S.conns.values()) { try { c.send({ type: 'reject', msg: 'The host closed the room.' }); } catch {} }
     setTimeout(() => {
       if (S.peer) S.peer.destroy();
       voiceOff();
-      Object.assign(S, { hostVoice: new Map(), voice: [], role: null, roomCode: null, peer: null, view: null, game: null, conns: new Map(), status: 'home', chat: [], unread: 0 });
+      Object.assign(S, { closing: false, hostVoice: new Map(), voice: [], role: null, roomCode: null, peer: null, view: null, game: null, conns: new Map(), status: 'home', chat: [], unread: 0 });
       history.replaceState(null, '', location.pathname);
       render();
     }, 300);
@@ -418,6 +509,7 @@
   function act(action) {
     if (S.role === 'host') hostAct(token, action, null);
     else if (S.hostConn && S.hostConn.open) S.hostConn.send({ type: 'action', action });
+    else toast('Reconnecting to the host… try again in a moment.');
   }
 
   function setView(v) {
@@ -470,6 +562,7 @@
 
   function nameOf(v, pid) { const p = v.players.find((x) => x.id === pid); return p ? p.name : '?'; }
 
+  const resumable = () => { const d = loadSave(); return !!(d && d.game.phase !== 'gameOver'); };
   function renderHome() {
     const params = new URLSearchParams(location.search);
     const code = (params.get('room') || '').toUpperCase();
@@ -482,6 +575,10 @@
       </div>
       <form class="panel" id="home-form">
         <label>Your name <input id="name" maxlength="16" required value="${name}" placeholder="e.g. Anne Bonny" autocomplete="nickname"></label>
+        ${resumable() ? `
+          <button class="primary" data-go="resume">Reopen my room <b class="code">${esc(loadSave().code)}</b></button>
+          <p class="muted">Your game there is saved: round ${loadSave().game.round || '-'}, ${loadSave().game.players.length} players.</p>
+          <div class="or">or</div>` : ''}
         ${code ? `
           <p>Joining room <b class="code">${esc(code)}</b></p>
           <button class="primary" data-go="join">Join game</button>
@@ -660,9 +757,12 @@
     badge.hidden = !(S.roomCode && S.status === 'table');
     badge.textContent = S.roomCode ? `Room ${S.roomCode}` : '';
     if (S.status === 'home') $app.innerHTML = renderHome();
-    else if (S.status === 'connecting') $app.innerHTML = `<div class="panel center-msg"><div class="spinner"></div>Raising the sails… connecting</div>`;
+    else if (S.status === 'connecting') $app.innerHTML = `<div class="panel center-msg"><div class="spinner"></div>${esc(S.connectMsg || 'Raising the sails… connecting')}</div>`;
     else if (S.status === 'error') $app.innerHTML = `<div class="panel center-msg"><p>${esc(S.error)}</p><a class="btn primary" href="${location.pathname}">Back to start</a></div>`;
-    else if (S.view) $app.innerHTML = S.view.phase === 'lobby' ? renderLobby(S.view) : renderTable(S.view);
+    else if (S.view) {
+      $app.innerHTML = (S.reconnecting ? '<div class="reconnect-banner"><div class="spinner small"></div>Lost the host. Reconnecting… (the game is saved, hang on)</div>' : '') +
+        (S.view.phase === 'lobby' ? renderLobby(S.view) : renderTable(S.view));
+    }
     tickCountdown();
     renderChat();
     renderVoice();
@@ -676,6 +776,7 @@
     if (t.dataset.go) {
       e.preventDefault();
       if (t.dataset.go === 'newroom') { history.replaceState(null, '', location.pathname); render(); return; }
+      if (t.dataset.go === 'resume') { const d = loadSave(); if (d) hostCreate(store.get('bt-name', 'Captain'), d); return; }
       const nameEl = document.getElementById('name');
       const name = nameEl.value.trim();
       if (!name) { nameEl.focus(); toast('Enter your name first'); return; }
@@ -736,10 +837,25 @@
     document.getElementById('rules-cannon-bonus').hidden = !on('cannon');
   }
   document.getElementById('rules-btn').addEventListener('click', () => { renderRules(); document.getElementById('rules').showModal(); });
+  // Leaving the page frees the room code right away, so a reload can reclaim it quickly.
+  window.addEventListener('pagehide', () => { try { if (S.peer) S.peer.destroy(); } catch {} });
+  // An unload handler keeps the browser from freezing this page in its back/forward cache, where it would
+  // keep holding the room code and stop the reloaded page from reopening the room.
+  window.addEventListener('unload', () => {});
+  // A page brought back from the browser's back/forward cache has dead connections: start fresh.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
   window.addEventListener('beforeunload', (e) => {
     if (S.role === 'host' && S.game && S.game.phase !== 'lobby' && S.game.phase !== 'gameOver') { e.preventDefault(); e.returnValue = ''; }
   });
 
   if (typeof Peer === 'undefined') fail('Could not load the networking library. Check your internet connection and reload.');
-  else render();
+  else {
+    // After a reload, go straight back into the room this browser was in.
+    const urlCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+    const saved = loadSave();
+    const myName = store.get('bt-name', '');
+    if (urlCode && saved && saved.code === urlCode) hostCreate(myName || 'Captain', saved);
+    else if (urlCode && urlCode === store.get('bt-joined', '') && myName) guestJoin(urlCode, myName);
+    else render();
+  }
 })();
